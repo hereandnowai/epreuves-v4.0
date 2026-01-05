@@ -1,0 +1,36 @@
+# Dependencies
+node_modules/
+backend/node_modules/
+frontend/node_modules/
+package-lock.json
+backend/package-lock.json
+frontend/package-lock.json
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+venv/
+.venv/
+.venv_mlx/
+backend/tts/venv_mlx/
+.env
+
+# Audio and temporary files
+backend/audio/
+backend/tts/audio_output/
+*.wav
+*.mp3
+*.onnx
+*.pdf
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDEs
+.vscode/
+.idea/
+
+# Build outputs
+frontend/dist/

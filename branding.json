@@ -1,0 +1,29 @@
+{
+    "brand": {
+        "organizationName": "HERE AND NOW - The Language Institute",
+        "website": "https://hereandnow.co.in",
+        "email": "contact@hereandnow.co.in",
+        "mobile": "+91 98410 520 70",
+        "slogan": "Language Learning is a Journey",
+        "colors": {
+            "primary": "#D80621",
+            "secondary": "#FFFFFF"
+        },
+        "logo": {
+            "title": "https://raw.githubusercontent.com/hereandnowai/mc-hn-languages/refs/heads/main/logos_hn_languages/2021%20-%20HN%20Lang%20Logo%20%26%20name%20V3.0%20-%202021%20-%20version%20RR.png",
+            "favicon": "https://raw.githubusercontent.com/hereandnowai/mc-hn-languages/refs/heads/main/logos_hn_languages/2021%20-%20HN%20Lang%20V3.0%20-%20logo%20alone.png"
+        },
+        "chatbot": {
+            "avatar": "https://raw.githubusercontent.com/hereandnowai/images/refs/heads/main/logos/caramel.jpeg",
+            "face": "https://raw.githubusercontent.com/hereandnowai/images/refs/heads/main/logos/caramel-face.jpeg"
+        },
+        "socialMedia": {
+            "blog": "https://hereandnowai.com/blog",
+            "linkedin": "https://www.linkedin.com/company/hereandnowai/",
+            "instagram": "https://instagram.com/hereandnow_ai",
+            "github": "https://github.com/hereandnowai",
+            "x": "https://x.com/hereandnow_ai",
+            "youtube": "https://youtube.com/@hereandnow_ai"
+        }
+    }
+}
