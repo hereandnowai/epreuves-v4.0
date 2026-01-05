@@ -22,7 +22,6 @@ backend/tts/audio_output/
 *.wav
 *.mp3
 *.onnx
-*.pdf
 
 # OS files
 .DS_Store
