@@ -8,12 +8,12 @@ export default defineConfig({
     proxy: {
       // Proxy /audio requests to backend for exam audio files
       '/audio': {
-        target: 'http://localhost:5003',
+        target: 'http://localhost:5006',
         changeOrigin: true,
       },
       // Proxy /api requests to backend
       '/api': {
-        target: 'http://localhost:5003',
+        target: 'http://localhost:5006',
         changeOrigin: true,
       }
     }
