@@ -14,14 +14,22 @@ venv/
 .venv/
 .venv_mlx/
 backend/tts/venv_mlx/
+backend/tts/venv/
+
+# Environment
 .env
+.env.local
+.env.production
+!.env.example
 
 # Audio and temporary files
 backend/audio/
 backend/tts/audio_output/
+docker/kokoro-tts/audio_output/
 *.wav
 *.mp3
 *.onnx
+*.bin
 
 # OS files
 .DS_Store
@@ -33,3 +41,15 @@ Thumbs.db
 
 # Build outputs
 frontend/dist/
+
+# Docker
+docker/kokoro-tts/models/
+.docker/
+
+# LLM Models (large files)
+models/
+*.gguf
+
+# Development process files
+.dev-pids/
+*.log

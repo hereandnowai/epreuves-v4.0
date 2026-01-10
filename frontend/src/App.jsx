@@ -811,6 +811,30 @@ const App = () => {
     );
   }
 
+  // Show error if exam data failed to load
+  if (!examData || !currentPart) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+        <div className="bg-white rounded-2xl shadow-lg p-8 max-w-md text-center">
+          <div className="w-16 h-16 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-4">
+            <Info className="w-8 h-8 text-red-600" />
+          </div>
+          <h2 className="text-xl font-bold text-slate-800 mb-2">Impossible de charger l'examen</h2>
+          <p className="text-slate-500 mb-6">
+            Le serveur n'est pas accessible ou l'examen n'a pas pu être chargé. 
+            Veuillez vérifier que le backend est démarré.
+          </p>
+          <button 
+            onClick={() => window.location.reload()}
+            className="bg-exam-secondary text-white px-6 py-2 rounded-lg font-bold hover:bg-exam-primary transition-all"
+          >
+            Réessayer
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   if (!hasStarted) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">

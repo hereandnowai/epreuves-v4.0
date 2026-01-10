@@ -1,0 +1,138 @@
+# =============================================================================
+# DOCKER COMPOSE - PRODUCTION CONFIGURATION
+# =============================================================================
+# INFRASTRUCTURE NOTE:
+# This file uses Docker Model Runner (DMR) for LLM inference.
+# Ollama has been COMPLETELY REMOVED from this system.
+#
+# Requirements:
+# - Docker Desktop 4.40+ (macOS) or 4.41+ (Windows/Linux)
+# - Docker Compose v2.38+
+# - Docker Model Runner enabled in Docker Desktop settings
+#
+# The model 'ai/ministral3:3B' is pulled automatically by Docker Model Runner
+# when the application starts. No host-level model installation is required.
+# =============================================================================
+
+version: '3.8'
+
+services:
+  # ==========================================================================
+  # Node.js Backend API
+  # ==========================================================================
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: epreuves-backend
+    restart: unless-stopped
+    ports:
+      - "5004:5004"
+    environment:
+      - NODE_ENV=production
+      - PORT=5004
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USER=${DB_USER:-epreuves}
+      - DB_PASSWORD=${DB_PASSWORD}
+      - DB_NAME=${DB_NAME:-exam_db}
+      - SESSION_SECRET=${SESSION_SECRET}
+      - TTS_URL=http://kokoro-tts:5002
+      # Docker Model Runner: LLM_URL is auto-injected via 'models' binding below
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kokoro-tts:
+        condition: service_started
+    networks:
+      - epreuves-network
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:5004/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    # Bind the ministral model to this service
+    models:
+      ministral-llm:
+        endpoint_var: LLM_URL
+        model_var: LLM_MODEL
+
+  # ==========================================================================
+  # PostgreSQL Database
+  # ==========================================================================
+  postgres:
+    image: postgres:15-alpine
+    container_name: epreuves-postgres
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER=${DB_USER:-epreuves}
+      - POSTGRES_PASSWORD=${DB_PASSWORD}
+      - POSTGRES_DB=${DB_NAME:-exam_db}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    networks:
+      - epreuves-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-epreuves}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ==========================================================================
+  # Kokoro TTS Service (French Only)
+  # ==========================================================================
+  kokoro-tts:
+    build:
+      context: ./docker/kokoro-tts
+      dockerfile: Dockerfile
+    container_name: epreuves-kokoro-tts
+    restart: unless-stopped
+    volumes:
+      - kokoro_models:/app/models
+      - tts_audio:/app/audio_output
+    networks:
+      - epreuves-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5002/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
+
+# =============================================================================
+# MODELS - Docker Model Runner Configuration
+# =============================================================================
+# The 'models' top-level element declares AI model dependencies.
+# Docker Model Runner will:
+# 1. Pull the model from Docker Hub on first use
+# 2. Cache it locally for subsequent runs
+# 3. Load it into memory when requests are made
+# 4. Unload when idle to save resources
+# =============================================================================
+models:
+  ministral-llm:
+    model: ai/ministral3:3B
+    context_size: 4096
+    runtime_flags:
+      - "--temp"
+      - "0.7"
+      - "--top-p"
+      - "0.9"
+
+# =============================================================================
+# NETWORKS
+# =============================================================================
+networks:
+  epreuves-network:
+    driver: bridge
+
+# =============================================================================
+# VOLUMES
+# =============================================================================
+volumes:
+  postgres_data:
+  kokoro_models:
+  tts_audio:

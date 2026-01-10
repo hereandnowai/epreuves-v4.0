@@ -1,0 +1,10 @@
+fastapi>=0.100.0
+uvicorn[standard]>=0.23.0
+numpy>=1.24.0
+soundfile>=0.12.0
+pydantic>=2.0.0
+huggingface-hub>=0.20.0
+# kokoro-onnx 0.4.5 requires phonemizer-fork==3.3.1, but that version removed 
+# EspeakWrapper.set_data_path() which kokoro-onnx still uses. Install phonemizer-fork 3.3.0 first.
+phonemizer-fork==3.3.0
+kokoro-onnx==0.4.5

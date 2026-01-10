@@ -1,0 +1,109 @@
+name: Deploy epreuves Backend
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "backend/**"
+      - "docker/**"
+      - "docker-compose.prod.yml"
+      - ".github/workflows/deploy.yml"
+  workflow_dispatch:
+    inputs:
+      force_rebuild:
+        description: "Force rebuild all containers"
+        required: false
+        default: "false"
+
+env:
+  COMPOSE_FILE: docker-compose.prod.yml
+
+jobs:
+  deploy:
+    name: Deploy to Production
+    runs-on: self-hosted
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          clean: true
+          fetch-depth: 1
+
+      - name: Verify Docker is available
+        run: |
+          docker --version
+          docker compose version
+
+      - name: Create .env file from secrets
+        run: |
+          cat << EOF > .env
+          DB_USER=${{ secrets.DB_USER }}
+          DB_PASSWORD=${{ secrets.DB_PASSWORD }}
+          DB_NAME=${{ secrets.DB_NAME }}
+          SESSION_SECRET=${{ secrets.SESSION_SECRET }}
+          EOF
+          echo "✅ Environment file created"
+
+      - name: Stop existing containers (graceful)
+        run: |
+          docker compose -f ${{ env.COMPOSE_FILE }} down --remove-orphans || true
+          echo "✅ Existing containers stopped"
+
+      - name: Build and start containers
+        run: |
+          if [ "${{ github.event.inputs.force_rebuild }}" = "true" ]; then
+            echo "🔨 Force rebuilding all containers..."
+            docker compose -f ${{ env.COMPOSE_FILE }} build --no-cache
+          fi
+          docker compose -f ${{ env.COMPOSE_FILE }} up -d --build
+          echo "✅ Containers started"
+
+      - name: Wait for PostgreSQL to be healthy
+        run: |
+          echo "⏳ Waiting for PostgreSQL..."
+          timeout 60 bash -c 'until docker exec epreuves-postgres pg_isready -U ${DB_USER:-epreuves}; do sleep 2; done'
+          echo "✅ PostgreSQL is ready"
+
+      - name: Wait for backend to be healthy
+        run: |
+          echo "⏳ Waiting for backend health check..."
+          timeout 120 bash -c 'until curl -sf http://localhost:5004/api/health; do sleep 5; done'
+          echo "✅ Backend is healthy"
+
+      - name: Show container status
+        run: |
+          echo "=== Container Status ==="
+          docker compose -f ${{ env.COMPOSE_FILE }} ps
+          echo ""
+          echo "=== Resource Usage ==="
+          docker stats --no-stream --format "table {{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}"
+
+      - name: Cleanup old Docker resources
+        run: |
+          docker image prune -f
+          docker volume prune -f --filter "label!=keep"
+          echo "✅ Cleanup complete"
+
+      - name: Deployment Summary
+        run: |
+          echo "╔════════════════════════════════════════════════════════════════╗"
+          echo "║                    DEPLOYMENT COMPLETE                          ║"
+          echo "╠════════════════════════════════════════════════════════════════╣"
+          echo "║  Backend API:  http://localhost:5004                           ║"
+          echo "║  Public URL:   https://epreuves-api.ruthranraghavan.com/api    ║"
+          echo "║  TTS Service:  http://kokoro-tts:5002 (internal)               ║"
+          echo "║  LLM Service:  http://ministral:11434 (internal)               ║"
+          echo "╚════════════════════════════════════════════════════════════════╝"
+
+  notify-failure:
+    name: Notify on Failure
+    runs-on: self-hosted
+    needs: deploy
+    if: failure()
+    steps:
+      - name: Log failure
+        run: |
+          echo "❌ Deployment failed!"
+          echo "Check logs: docker compose -f docker-compose.prod.yml logs"

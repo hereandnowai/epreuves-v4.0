@@ -1,0 +1,52 @@
+# =============================================================================
+# DOCKER COMPOSE - MONOLITHIC BACKEND (Production Simulation)
+# =============================================================================
+# This runs a SINGLE container with ALL backend services:
+# - PostgreSQL database
+# - llama.cpp server (LLM inference)
+# - Kokoro TTS server (French speech)
+# - Node.js backend
+#
+# NO SERVICE SPLITTING. This simulates production exactly.
+#
+# Usage:
+#   docker compose -f docker-compose.monolith.yml up --build
+#
+# Prerequisites:
+#   Download the Ministral 3B model (Q4_K_M) to ./models/ministral-3b-q4_k_m.gguf
+#   See: https://huggingface.co/TheBloke/Ministral-3B-Instruct-GGUF
+# =============================================================================
+
+version: '3.8'
+
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: docker/monolith/Dockerfile
+    container_name: epreuves-backend-monolith
+    restart: unless-stopped
+    ports:
+      - "5003:5003"
+    environment:
+      - NODE_ENV=production
+      - PORT=5003
+      - DB_USER=${DB_USER:-epreuves}
+      - DB_PASSWORD=${DB_PASSWORD:-}
+      - DB_NAME=${DB_NAME:-exam_db}
+      - SESSION_SECRET=${SESSION_SECRET:-***REMOVED***}
+    volumes:
+      # Mount the LLM model from host (required)
+      - ./models:/app/models:ro
+      # Mount backend code for development (hot reload)
+      - ./backend/server.js:/app/backend/server.js:ro
+      - ./backend/seed.js:/app/backend/seed.js:ro
+      # Persist PostgreSQL data
+      - postgres_data:/var/lib/postgresql/data
+      # Persist TTS audio cache
+      - tts_audio:/app/tts/audio_output
+    # No health check override - uses Dockerfile HEALTHCHECK
+
+volumes:
+  postgres_data:
+  tts_audio:

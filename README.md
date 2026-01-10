@@ -7,14 +7,12 @@ A full-stack French language examination platform for DELF B1 certification prac
 ## 📑 Table of Contents
 
 - [Features](#-features)
+- [Quick Start (Development)](#-quick-start-development)
 - [Architecture](#-architecture)
-- [Prerequisites](#-prerequisites)
-- [Quick Start](#-quick-start)
-- [Detailed Setup Guide](#-detailed-setup-guide)
-- [Running the Application](#-running-the-application)
+- [Development Setup (Manual)](#-development-setup-manual)
+- [Production Deployment](#-production-deployment)
 - [Troubleshooting](#-troubleshooting)
 - [API Reference](#-api-reference)
-- [Project Structure](#-project-structure)
 
 ---
 
@@ -29,7 +27,7 @@ A full-stack French language examination platform for DELF B1 certification prac
 
 - **AI-Powered Features**
 
-  - Real-time written production evaluation using Ollama LLM
+  - Real-time written production evaluation using Ollama (Qwen2.5:3b)
   - Interactive oral exam with AI examiner (Sophie Martin)
   - Natural French TTS voice synthesis
 
@@ -41,80 +39,249 @@ A full-stack French language examination platform for DELF B1 certification prac
 
 ---
 
+## 🚀 Quick Start (Development)
+
+**One-command startup** for native development (no Docker required):
+
+```bash
+# Start all services (PostgreSQL, Ollama, TTS, Backend, Frontend)
+./dev.sh
+
+# Check status
+./dev.sh status
+
+# Stop all services
+./dev.sh stop
+```
+
+Prerequisites: `brew install postgresql@15 ollama` and have PostgreSQL running.
+
+---
+
 ## 🏗️ Architecture
 
+### Development Architecture (Native)
+
+For fast iteration, all services run **natively** on your machine:
+
 ```
-┌─────────────────┐     ┌─────────────────┐     ┌─────────────────┐
-│   Frontend      │────▶│   Backend       │────▶│   PostgreSQL    │
-│   (React/Vite)  │     │   (Express.js)  │     │   Database      │
-│   Port: 5173    │     │   Port: 5003    │     │   Port: 5432    │
-└─────────────────┘     └────────┬────────┘     └─────────────────┘
-                                 │
-                    ┌────────────┼────────────┐
-                    ▼                         ▼
-          ┌─────────────────┐       ┌─────────────────┐
-          │   TTS Server    │       │   Ollama LLM    │
-          │   (FastAPI)     │       │ (ministral-3:3b)│
-          │   Port: 5002    │       │   Port: 11434   │
-          └─────────────────┘       └─────────────────┘
+┌─────────────────────────────────────────────────────────────┐
+│                    YOUR MACHINE (Native)                     │
+├─────────────────────────────────────────────────────────────┤
+│                                                              │
+│   ┌─────────────────┐         ┌─────────────────┐           │
+│   │   Frontend      │  HTTP   │   Backend       │           │
+│   │   (Vite)        │────────▶│   (Node.js)     │           │
+│   │   :5173         │         │   :5003         │           │
+│   └─────────────────┘         └────────┬────────┘           │
+│                                        │                    │
+│                    ┌──────────────────┬┼──────────────────┐ │
+│                    ▼                  ▼│                  ▼ │
+│   ┌─────────────────┐   ┌──────────────┐   ┌──────────────┐ │
+│   │   PostgreSQL    │   │   Ollama     │   │   Kokoro TTS │ │
+│   │   :5432         │   │   :11434     │   │   :5002      │ │
+│   │   (brew)        │   │   (native)   │   │   (Python)   │ │
+│   └─────────────────┘   └──────────────┘   └──────────────┘ │
+│                                                              │
+└─────────────────────────────────────────────────────────────┘
+```
+
+**Benefits:**
+- ⚡ Instant code changes (hot reload)
+- 🔧 Easy debugging with native tools
+- 💻 No Docker rebuild cycles
+- 🎯 Direct access to all services
+
+### Production Architecture (Monolithic Container)
+
+In production, ALL backend services run inside a **single Docker container**:
+
+```
+┌─────────────────┐
+│   Frontend      │
+│   (React/Vite)  │
+│   Port: 5173    │
+└────────┬────────┘
+         │
+         ▼
+┌─────────────────────────────────────────────────────────┐
+│           MONOLITHIC BACKEND CONTAINER                  │
+│                    Port: 5004                           │
+│  ┌─────────────────────────────────────────────────┐   │
+│  │                                                 │   │
+│  │   ┌───────────────┐    ┌──────────────────┐    │   │
+│  │   │  PostgreSQL   │    │   Node.js        │    │   │
+│  │   │  localhost:   │◀──▶│   Backend        │    │   │
+│  │   │  5432         │    │   :5004          │    │   │
+│  │   └───────────────┘    └────────┬─────────┘    │   │
+│  │                                 │              │   │
+│  │          ┌──────────────────────┼──────┐       │   │
+│  │          ▼                      ▼      │       │   │
+│  │   ┌───────────────┐    ┌──────────────┐│       │   │
+│  │   │  Kokoro TTS   │    │  llama.cpp   ││       │   │
+│  │   │  localhost:   │    │  localhost:  ││       │   │
+│  │   │  5002         │    │  8080        ││       │   │
+│  │   └───────────────┘    └──────────────┘│       │   │
+│  │                                        │       │   │
+│  └────────────────────────────────────────┘       │   │
+│                                                   │   │
+└───────────────────────────────────────────────────────┘
+```
+
+**Key points:**
+- ❌ NO Ollama - uses llama.cpp directly (same engine, no abstraction)
+- ❌ NO inter-container networking - all services on localhost
+- ❌ NO service splitting - single container, single process space
+- ✅ Production == Local development runtime
+
+---
+
+## 🚀 Production Deployment (Monolith)
+
+This is the **recommended** way to run the backend for production or production-like local testing.
+
+### Prerequisites
+
+| Requirement     | Version | Notes                           |
+| --------------- | ------- | ------------------------------- |
+| **Docker**      | 24+     | Docker Desktop or Docker Engine |
+| **~8GB RAM**    | -       | For LLM inference               |
+| **~5GB Disk**   | -       | For model + container           |
+
+### Step 1: Download the LLM Model
+
+```bash
+# Run the download script
+./scripts/download-model.sh
+
+# Or manually download Ministral 3B Q4_K_M (~2GB):
+mkdir -p models
+curl -L -o models/ministral-3b-q4_k_m.gguf \
+  "https://huggingface.co/bartowski/Ministral-3b-instruct-GGUF/resolve/main/Ministral-3b-instruct-Q4_K_M.gguf"
+```
+
+### Step 2: Build and Run the Monolithic Container
+
+```bash
+# Build and start the container
+docker compose -f docker-compose.prod.yml up --build
+
+# Or run in background
+docker compose -f docker-compose.prod.yml up --build -d
+
+# View logs
+docker compose -f docker-compose.prod.yml logs -f
+```
+
+### Step 3: Run the Frontend
+
+```bash
+cd frontend
+npm install  # First time only
+npm run dev
+```
+
+### What Happens on Startup
+
+1. **PostgreSQL** initializes and creates the database
+2. **llama.cpp server** loads the Ministral 3B model (~60s on first run)
+3. **Kokoro TTS** loads the French voice model (~30s)
+4. **Node.js backend** starts and seeds the database
+
+Total startup time: ~2-3 minutes (first run), ~30s (subsequent runs)
+
+### Ports Exposed
+
+| Port | Service     | Description               |
+| ---- | ----------- | ------------------------- |
+| 5004 | Backend API | The ONLY exposed port     |
+
+Internal services (not exposed):
+- PostgreSQL: localhost:5432
+- llama.cpp: localhost:8080
+- Kokoro TTS: localhost:5002
+
+### Health Check
+
+```bash
+curl http://localhost:5004/api/health
+```
+
+Expected response:
+```json
+{
+  "status": "ok",
+  "services": {
+    "database": "connected",
+    "tts": "http://127.0.0.1:5002",
+    "llm": "http://127.0.0.1:8080"
+  }
+}
 ```
 
 ---
 
-## 📋 Prerequisites
+## 🛠️ Development Setup (Manual)
 
-Before you begin, ensure you have the following installed:
+If you prefer manual control over each service, follow these steps.
 
-| Requirement    | Version | Notes                                 |
-| -------------- | ------- | ------------------------------------- |
-| **Node.js**    | v18+    | Recommended: v22+                     |
-| **npm**        | v9+     | Comes with Node.js                    |
-| **Python**     | 3.11+   | Required for MLX TTS                  |
-| **PostgreSQL** | 15+     | Or use Docker                         |
-| **Ollama**     | Latest  | For AI chat and evaluation            |
-| **macOS**      | 14.0+   | Required for MLX (Apple Silicon only) |
+### Prerequisites
 
-### Installing Ollama
+| Requirement           | Version | Notes                                 |
+| --------------------- | ------- | ------------------------------------- |
+| **Node.js**           | v18+    | Recommended: v22+                     |
+| **Python**            | 3.11+   | Required for TTS                      |
+| **PostgreSQL**        | 15+     | `brew install postgresql@15`          |
+| **Ollama**            | Latest  | `brew install ollama`                 |
+| **macOS**             | 14.0+   | For MLX TTS (Apple Silicon only)      |
+
+### Option 1: One-Command Start (Recommended)
 
 ```bash
-# Install Ollama (macOS)
-brew install ollama
-
-# Pull the required Mistral model for French language (CONSTITUTIONAL REQUIREMENT)
-# NOTE: This model is MANDATORY - the app will NOT fall back to any other model
-ollama pull ministral:3b
+./dev.sh        # Start everything
+./dev.sh status # Check what's running
+./dev.sh stop   # Stop everything
 ```
 
----
+### Option 2: Manual Start (5 Terminals)
 
-## 🚀 Quick Start
-
-For experienced developers who want to get up and running quickly:
-
+**Terminal 1 - PostgreSQL:**
 ```bash
-# 1. Clone and navigate to project
-cd /path/to/epreuves-v4.0
+# If using Homebrew PostgreSQL
+brew services start postgresql@15
 
-# 2. Start PostgreSQL (using Docker)
-docker compose up -d
+# Create database (first time only)
+createdb exam_db
+```
 
-# 3. Start Ollama (in a separate terminal)
+**Terminal 2 - LLM (Ollama):**
+```bash
+# Start Ollama
 ollama serve
 
-# 4. Setup and start TTS server (in a separate terminal)
+# Pull a French-capable model (first time only)
+ollama pull qwen2.5:3b
+```
+
+**Terminal 3 - TTS Server:**
+```bash
 cd backend/tts
 ./setup_mlx.sh  # First time only
 source venv_mlx/bin/activate
 export PYTORCH_ENABLE_MPS_FALLBACK=1
 python tts_server_mlx.py
+```
 
-# 5. Start Backend (in a separate terminal)
+**Terminal 4 - Backend:**
+```bash
 cd backend
-npm install  # First time only
-node seed.js # First time only - seeds the database
+npm install   # First time only
+node seed.js  # First time only - seeds the database
 npm run dev
+```
 
-# 6. Start Frontend (in a separate terminal)
+**Terminal 5 - Frontend:**
+```bash
 cd frontend
 npm install  # First time only
 npm run dev
@@ -122,16 +289,33 @@ npm run dev
 
 Open your browser at **http://localhost:5173**
 
+### LLM Auto-Detection
+
+The backend automatically detects available LLM providers in this order:
+1. **llama.cpp** on port 8080 (if running)
+2. **Ollama** on port 11434 (if running)
+3. **Docker Model Runner** (if in Docker environment)
+
+No configuration needed - it just works!
+
 ---
 
-## 📖 Detailed Setup Guide
+## 📖 Database Setup
 
-### Step 1: Database Setup
-
-**Option A: Using Docker (Recommended)**
+### Option A: Using Homebrew (Recommended for Mac)
 
 ```bash
-cd /path/to/epreuves-v4.0
+# Install and start PostgreSQL
+brew install postgresql@15
+brew services start postgresql@15
+
+# Create database
+createdb exam_db
+```
+
+### Option B: Using Docker
+
+```bash
 docker compose up -d
 ```
 
@@ -141,16 +325,6 @@ This starts PostgreSQL with:
 - **Password:** `***REMOVED***`
 - **Database:** `exam_db`
 - **Port:** `5432`
-
-**Option B: Using Local PostgreSQL**
-
-```bash
-# Create database
-createdb exam_db
-
-# Or via psql
-psql -U postgres -c "CREATE DATABASE exam_db;"
-```
 
 Update the `.env` file in the backend folder if using custom credentials:
 
@@ -217,40 +391,43 @@ npm run dev
 
 The frontend will be available at **http://localhost:5173**
 
-### Step 5: Start Ollama
-
-In a separate terminal:
-
-```bash
-# Start the Ollama server
-ollama serve
-
-# In another terminal, ensure the Mistral model is available (CONSTITUTIONAL REQUIREMENT)
-ollama pull ministral:3b
-```
-
 ---
 
-## 🎯 Running the Application
+## 🎯 Running Summary
 
-### Recommended: Use Multiple Terminal Windows
+### Development (Fastest - One Command)
+
+```bash
+./dev.sh         # Start all services
+./dev.sh status  # Check status
+./dev.sh stop    # Stop all services
+```
+
+### Development (Manual - 5 Terminals)
 
 | Terminal | Directory     | Command                                                    |
 | -------- | ------------- | ---------------------------------------------------------- |
-| 1        | Project root  | `docker compose up`                                        |
-| 2        | -             | `ollama serve`                                             |
+| 1        | -             | `brew services start postgresql@15`                        |
+| 2        | Project root  | `ollama serve`                                             |
 | 3        | `backend/tts` | `source venv_mlx/bin/activate && python tts_server_mlx.py` |
 | 4        | `backend`     | `npm run dev`                                              |
 | 5        | `frontend`    | `npm run dev`                                              |
 
+### Production (Docker)
+
+```bash
+docker compose -f docker-compose.prod.yml up --build
+cd frontend && npm run dev
+```
+
 ### Checking Services
 
-| Service  | Health Check URL                       | Expected Response  |
-| -------- | -------------------------------------- | ------------------ |
-| Frontend | http://localhost:5173                  | React app          |
-| Backend  | http://localhost:5003/api/exam/delf-b1 | JSON exam data     |
-| TTS      | http://localhost:5002/health           | `{"status": "ok"}` |
-| Ollama   | http://localhost:11434/api/tags        | List of models     |
+| Service            | Health Check URL                       | Expected Response  |
+| ------------------ | -------------------------------------- | ------------------ |
+| Frontend           | http://localhost:5173                  | React app          |
+| Backend            | http://localhost:5004/api/health       | JSON status        |
+| TTS                | http://localhost:5002/health           | `{"status": "ok"}` |
+| LLM (llama.cpp)    | http://localhost:8080/health           | `{"status": "ok"}` |
 
 ---
 
@@ -258,17 +435,30 @@ ollama pull ministral:3b
 
 ### Port Already in Use (EADDRINUSE)
 
-This error occurs when another process is using port 5003:
-
 ```bash
-# Find the process using port 5003
-lsof -i :5003
+# Find the process using a port
+lsof -i :5004
 
 # Kill the process (replace PID with actual process ID)
 kill -9 <PID>
 
 # Or kill all node processes
 pkill -f node
+```
+
+### LLM Server Issues
+
+```bash
+# Check if llama.cpp is running
+curl http://localhost:8080/health
+
+# View llama.cpp logs (in monolith container)
+docker exec epreuves-backend-monolith tail -f /var/log/llama-server.log
+
+# Test inference
+curl http://localhost:8080/v1/chat/completions \
+  -H "Content-Type: application/json" \
+  -d '{"model": "ministral-3b", "messages": [{"role": "user", "content": "Bonjour!"}]}'
 ```
 
 ### TTS Server Issues
@@ -297,29 +487,34 @@ docker compose down
 docker compose up -d
 ```
 
-### Ollama Model Not Found
+### Monolith Container Issues
 
 ```bash
-# List available models
-ollama list
+# View all logs
+docker compose -f docker-compose.prod.yml logs -f
 
-# Pull the required Mistral model (CONSTITUTIONAL REQUIREMENT - French language)
-# This is the ONLY model that should be used for French tasks
-ollama pull ministral:3b
+# View specific service logs (inside container)
+docker exec epreuves-backend-monolith tail -f /var/log/postgresql.log
+docker exec epreuves-backend-monolith tail -f /var/log/llama-server.log
+docker exec epreuves-backend-monolith tail -f /var/log/tts-server.log
 
-# Check Ollama is running
-curl http://localhost:11434/api/tags
+# Enter the container
+docker exec -it epreuves-backend-monolith bash
+
+# Restart the container
+docker compose -f docker-compose.prod.yml restart
 ```
 
 ---
 
 ## 📡 API Reference
 
-### Backend Endpoints (Port 5003)
+### Backend Endpoints (Port 5004)
 
 | Method | Endpoint            | Description                             |
 | ------ | ------------------- | --------------------------------------- |
 | GET    | `/api/exam/delf-b1` | Get all exam questions                  |
+| GET    | `/api/health`       | Health check for all services           |
 | POST   | `/api/ai-chat`      | Chat with AI examiner                   |
 | POST   | `/api/ai-evaluate`  | Evaluate written production             |
 | POST   | `/api/tts`          | Generate speech (proxied to TTS server) |
@@ -354,7 +549,16 @@ epreuves-v4.0/
 │   ├── package.json        # Frontend dependencies
 │   ├── vite.config.js      # Vite configuration
 │   └── tailwind.config.js  # TailwindCSS config
-├── docker-compose.yml      # PostgreSQL container
+├── docker/
+│   └── monolith/
+│       ├── Dockerfile      # Monolithic container build
+│       └── entrypoint.sh   # Service startup script
+├── scripts/
+│   └── download-model.sh   # LLM model downloader
+├── models/                 # LLM models (gitignored)
+│   └── ministral-3b-q4_k_m.gguf
+├── docker-compose.yml      # PostgreSQL only (development)
+├── docker-compose.prod.yml # Monolithic backend (production)
 ├── branding.json           # Brand configuration
 └── README.md               # This file
 ```

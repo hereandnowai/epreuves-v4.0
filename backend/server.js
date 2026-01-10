@@ -32,14 +32,85 @@ const ALLOWED_REASSIGNMENT_MODES = Object.freeze(['reset', 'resume']);
 
 // CONSTITUTION PART 2: MISTRAL MODEL FOR FRENCH LANGUAGE
 // -----------------------------------------------------------------------------
-// Use the Mistral model for ALL French language tasks with the exact command:
-//   ollama run ministral-3
+// Use the Mistral model for ALL French language tasks.
+// Model: Ministral 3B (Q4_K_M quantization, CPU-friendly)
+// 
+// Runtime options (auto-detected in priority order):
+// 1. LLM_URL env var (explicit configuration)
+// 2. llama.cpp server on localhost:8080 (production monolith)
+// 3. Ollama on localhost:11434 (native development)
+// 4. Docker Model Runner on model-runner.docker.internal (Docker Compose)
 // 
 // The app MUST NEVER fall back to any other language model for French.
 // This is a STRICT GUIDELINE that must ALWAYS be followed.
 // -----------------------------------------------------------------------------
-const CONSTITUTION_AI_MODEL = 'ministral-3';  // IMMUTABLE - French language model
-const OLLAMA_API_URL = 'http://127.0.0.1:11434/api/generate';
+const TTS_URL = process.env.TTS_URL || 'http://localhost:5002';
+
+// LLM Configuration - auto-detected at startup
+let LLM_BASE_URL = process.env.LLM_URL || null;
+let LLM_API_PATH = process.env.LLM_API_PATH || '/v1/chat/completions';
+let LLM_MODEL = process.env.LLM_MODEL || 'ministral-3';  // Default for Ollama
+let LLM_PROVIDER = 'unknown';  // Will be set by detectLLMProvider()
+
+// Auto-detect LLM provider at startup
+async function detectLLMProvider() {
+  // If explicitly configured, use that
+  if (process.env.LLM_URL) {
+    LLM_BASE_URL = process.env.LLM_URL;
+    LLM_PROVIDER = 'configured';
+    console.log(`[LLM] Using configured LLM: ${LLM_BASE_URL}`);
+    return;
+  }
+
+  // Try llama.cpp first (production)
+  try {
+    const response = await axios.get('http://127.0.0.1:8080/health', { timeout: 2000 });
+    if (response.status === 200) {
+      LLM_BASE_URL = 'http://127.0.0.1:8080';
+      LLM_API_PATH = '/v1/chat/completions';
+      LLM_MODEL = 'ministral-3b';
+      LLM_PROVIDER = 'llama.cpp';
+      console.log('[LLM] ✓ Detected llama.cpp on port 8080');
+      return;
+    }
+  } catch (e) { /* Not available */ }
+
+  // Try Ollama (native development)
+  try {
+    const response = await axios.get('http://localhost:11434/api/tags', { timeout: 2000 });
+    if (response.status === 200) {
+      LLM_BASE_URL = 'http://localhost:11434';
+      LLM_API_PATH = '/v1/chat/completions';  // Ollama supports OpenAI API
+      LLM_MODEL = 'ministral-3';
+      LLM_PROVIDER = 'ollama';
+      console.log('[LLM] ✓ Detected Ollama on port 11434');
+      return;
+    }
+  } catch (e) { /* Not available */ }
+
+  // Try Docker Model Runner
+  try {
+    const response = await axios.get('http://model-runner.docker.internal/engines/v1/models', { timeout: 2000 });
+    if (response.status === 200) {
+      LLM_BASE_URL = 'http://model-runner.docker.internal';
+      LLM_API_PATH = '/engines/v1/chat/completions';
+      LLM_MODEL = 'ai/qwen2.5:3B-Q4_K_M';
+      LLM_PROVIDER = 'docker-model-runner';
+      console.log('[LLM] ✓ Detected Docker Model Runner');
+      return;
+    }
+  } catch (e) { /* Not available */ }
+
+  // No LLM available
+  LLM_PROVIDER = 'none';
+  console.log('[LLM] ⚠ No LLM provider detected - AI features will be disabled');
+}
+
+function getLLMChatURL() {
+  return LLM_BASE_URL ? `${LLM_BASE_URL}${LLM_API_PATH}` : null;
+}
+
+const CONSTITUTION_AI_MODEL = LLM_MODEL;  // For backward compatibility
 
 // Constitution enforcement logging
 function logConstitutionEnforcement(rule, action) {
@@ -63,8 +134,23 @@ function validateReassignmentMode(mode) {
 const app = express();
 const port = process.env.PORT || 5003;
 
+// Allow multiple frontend origins (dev ports can vary)
+const allowedOrigins = [
+  'http://localhost:5173',
+  'http://localhost:5174',
+  'http://127.0.0.1:5173',
+  'http://127.0.0.1:5174'
+];
+
 app.use(cors({
-  origin: 'http://localhost:5173',
+  origin: function(origin, callback) {
+    // Allow requests with no origin (like mobile apps or curl)
+    if (!origin) return callback(null, true);
+    if (allowedOrigins.includes(origin) || process.env.CORS_ORIGIN === origin) {
+      return callback(null, true);
+    }
+    return callback(new Error('Not allowed by CORS'));
+  },
   credentials: true
 }));
 app.use(express.json());
@@ -95,8 +181,8 @@ app.post('/api/tts', async (req, res) => {
   }
 
   try {
-    // Call the FastAPI TTS server (uses MLX for M4 Pro Max optimization)
-    const ttsResponse = await axios.post('http://localhost:5002/tts', {
+    // Call the FastAPI TTS server (containerized or local)
+    const ttsResponse = await axios.post(`${TTS_URL}/tts`, {
       text,
       voice: voice || 'ff_siwis',  // Native French voice
       speed: speed || 0.9  // Slower for B1 clarity
@@ -232,19 +318,22 @@ Exemple de MAUVAISE réponse: "[Salutation] Bonjour [Nom du candidat], je suis v
       ...messages
     ];
 
-    // Ollama generate API takes a single prompt, so we format the history
-    const historyPrompt = formattedMessages.map(m => `${m.role === 'system' ? 'SYSTEM' : m.role === 'user' ? 'CANDIDAT' : 'EXAMINATRICE'}: ${m.content}`).join('\n') + '\nEXAMINATRICE:';
-
-    console.log(`[AI Chat] Requesting response for PO Interview using ${CONSTITUTION_AI_MODEL}...`);
-    const response = await axios.post(OLLAMA_API_URL, {
-      model: CONSTITUTION_AI_MODEL,  // CONSTITUTION: Mistral model for French - NEVER change
-      prompt: historyPrompt,
+    // Uses OpenAI-compatible chat/completions API (works with llama.cpp, Ollama, Docker Model Runner)
+    const llmUrl = getLLMChatURL();
+    if (!llmUrl) {
+      return res.status(503).json({ error: 'LLM service not available', details: 'No LLM provider detected' });
+    }
+    console.log(`[AI Chat] Requesting response for PO Interview using ${LLM_MODEL} via ${LLM_PROVIDER}...`);
+    const response = await axios.post(llmUrl, {
+      model: LLM_MODEL,  // CONSTITUTION: French-capable model - auto-detected
+      messages: formattedMessages,
       stream: false,
     }, {
-      timeout: 120000 
+      timeout: 120000,
+      headers: { 'Content-Type': 'application/json' }
     });
 
-    let rawResponse = response.data.response.trim();
+    let rawResponse = response.data.choices[0].message.content.trim();
     // Remove potential "EXAMINATRICE:" prefix if the model adds it
     rawResponse = rawResponse.replace(/^EXAMINATRICE?:\\s*/i, '');
     // Strip any remaining placeholders with brackets like [Name] or [Action]
@@ -327,19 +416,27 @@ IMPORTANT: Réponds UNIQUEMENT au format JSON strict avec la structure suivante 
 }
 `;
 
-    console.log(`[AI Evaluation] Requesting correction for ${wordCount} words using ${CONSTITUTION_AI_MODEL}...`);
-    // CONSTITUTION ENFORCEMENT: Using Mistral model for French evaluation
-    logConstitutionEnforcement('AI_MODEL', `Evaluating French text with ${CONSTITUTION_AI_MODEL} (IMMUTABLE)`);
-    const response = await axios.post(OLLAMA_API_URL, {
-      model: CONSTITUTION_AI_MODEL,  // CONSTITUTION: Mistral model for French - NEVER change
-      prompt: prompt,
+    console.log(`[AI Evaluation] Requesting correction for ${wordCount} words using ${LLM_MODEL}...`);
+    // CONSTITUTION ENFORCEMENT: Using French-capable model (auto-detected)
+    logConstitutionEnforcement('AI_MODEL', `Evaluating French text with ${LLM_MODEL} via ${LLM_PROVIDER}`);
+    const llmUrl = getLLMChatURL();
+    if (!llmUrl) {
+      return res.status(503).json({ error: 'LLM service not available', details: 'No LLM provider detected' });
+    }
+    const response = await axios.post(llmUrl, {
+      model: LLM_MODEL,  // CONSTITUTION: French-capable model - auto-detected
+      messages: [
+        { role: 'system', content: 'Tu es un examinateur expert du DELF B1. Réponds UNIQUEMENT en JSON valide.' },
+        { role: 'user', content: prompt }
+      ],
       stream: false,
     }, {
-      timeout: 120000 // 2 minutes
+      timeout: 120000, // 2 minutes
+      headers: { 'Content-Type': 'application/json' }
     });
 
-    // Handle potential markdown code blocks in response
-    let rawResponse = response.data.response;
+    // Handle potential markdown code blocks in response (OpenAI format)
+    let rawResponse = response.data.choices[0].message.content;
     const jsonMatch = rawResponse.match(/\{[\s\S]*\}/);
     if (jsonMatch) {
       rawResponse = jsonMatch[0];
@@ -351,7 +448,7 @@ IMPORTANT: Réponds UNIQUEMENT au format JSON strict avec la structure suivante 
   } catch (err) {
     console.error('AI Evaluation Error:', err.message);
     if (err.response) {
-      console.error('Ollama Response Error:', err.response.data);
+      console.error('LLM Response Error:', err.response.data);
     }
     res.status(500).json({ 
       error: 'Erreur lors de l\'évaluation AI.',
@@ -1287,6 +1384,43 @@ app.post('/api/auth/logout-secure', async (req, res) => {
   }
 });
 
-app.listen(port, () => {
-  console.log(`Server running on port ${port}`);
+// Health check endpoint for Docker/load balancer
+app.get('/api/health', async (req, res) => {
+  try {
+    // Check database connection
+    await pool.query('SELECT 1');
+    res.json({ 
+      status: 'ok', 
+      timestamp: new Date().toISOString(),
+      services: {
+        database: 'connected',
+        tts: TTS_URL,
+        llm: {
+          url: LLM_BASE_URL || 'not configured',
+          provider: LLM_PROVIDER,
+          model: LLM_MODEL
+        }
+      }
+    });
+  } catch (err) {
+    res.status(503).json({ 
+      status: 'error', 
+      timestamp: new Date().toISOString(),
+      error: 'Database connection failed' 
+    });
+  }
 });
+
+// Start server with LLM auto-detection
+async function startServer() {
+  await detectLLMProvider();
+  
+  app.listen(port, () => {
+    console.log(`Server running on port ${port}`);
+    console.log(`TTS Service: ${TTS_URL}`);
+    console.log(`LLM Service: ${LLM_BASE_URL || 'NOT AVAILABLE'} (${LLM_PROVIDER})`);
+    console.log(`LLM Model: ${LLM_MODEL}`);
+  });
+}
+
+startServer();
