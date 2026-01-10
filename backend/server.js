@@ -134,7 +134,7 @@ function validateReassignmentMode(mode) {
 const app = express();
 const port = process.env.PORT || 5003;
 
-// Allow multiple frontend origins (dev ports can vary)
+// Allow multiple frontend origins (dev ports can vary + production URL)
 const allowedOrigins = [
   'http://localhost:5173',
   'http://localhost:5174',
@@ -142,11 +142,17 @@ const allowedOrigins = [
   'http://127.0.0.1:5174'
 ];
 
+// Add CORS_ORIGIN from env if present (supports comma-separated list)
+if (process.env.CORS_ORIGIN) {
+  const envOrigins = process.env.CORS_ORIGIN.split(',').map(o => o.trim());
+  allowedOrigins.push(...envOrigins);
+}
+
 app.use(cors({
   origin: function(origin, callback) {
     // Allow requests with no origin (like mobile apps or curl)
     if (!origin) return callback(null, true);
-    if (allowedOrigins.includes(origin) || process.env.CORS_ORIGIN === origin) {
+    if (allowedOrigins.includes(origin)) {
       return callback(null, true);
     }
     return callback(new Error('Not allowed by CORS'));

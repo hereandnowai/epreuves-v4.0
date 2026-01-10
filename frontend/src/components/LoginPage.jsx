@@ -21,7 +21,7 @@ const LoginPage = ({ onLogin }) => {
     setLoading(true);
 
     try {
-      const response = await axios.post('http://localhost:5003/api/auth/login', 
+      const response = await axios.post('/api/auth/login', 
         { email, password },
         { withCredentials: true }
       );

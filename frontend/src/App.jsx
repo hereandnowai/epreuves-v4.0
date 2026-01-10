@@ -13,6 +13,9 @@ import CandidateDashboard from './components/CandidateDashboard';
 // Configure axios to send credentials
 axios.defaults.withCredentials = true;
 
+const BACKEND_URL = import.meta.env.VITE_API_URL || 'http://localhost:5006';
+axios.defaults.baseURL = BACKEND_URL;
+
 const App = () => {
   const [examData, setExamData] = useState(null);
   const [currentPartIdx, setCurrentPartIdx] = useState(0);
@@ -58,7 +61,7 @@ const App = () => {
   const exerciseRefs = useRef({});
 
   // Helper to resolve audio URLs to backend server
-  const BACKEND_URL = 'http://localhost:5003';
+  const resolveAudioUrl = (url) => {
   const resolveAudioUrl = (url) => {
     if (!url) return null;
     // If already absolute URL, return as-is
@@ -72,7 +75,7 @@ const App = () => {
   useEffect(() => {
     const checkSession = async () => {
       try {
-        const response = await axios.get('http://localhost:5003/api/auth/me');
+        const response = await axios.get('/api/auth/me');
         setUser(response.data);
         setIsLoggedIn(true);
       } catch (err) {
@@ -89,7 +92,7 @@ const App = () => {
   useEffect(() => {
     const fetchExam = async () => {
       try {
-        const response = await axios.get('http://localhost:5003/api/exam/delf-b1');
+        const response = await axios.get('/api/exam/delf-b1');
         setExamData(response.data);
         let total = 0;
         response.data.parts.forEach(p => {
@@ -253,7 +256,7 @@ const App = () => {
     if (!answers[questionId]) return;
     setAiLoading(true);
     try {
-      const response = await axios.post('http://localhost:5003/api/ai-evaluate', {
+      const response = await axios.post('/api/ai-evaluate', {
         text: answers[questionId],
         question_text: questionText,
         context_text: contextText
@@ -302,10 +305,9 @@ const App = () => {
     console.log('[TTS CONSTITUTION] Using French-only Kokoro TTS (ff_siwis voice)');
     
     try {
-      // CONSTITUTION: ONLY use Kokoro MLX TTS server with French settings
-      // NO FALLBACK TO BROWSER TTS IS PERMITTED
-      console.log('[TTS] Attempting Kokoro TTS server (French-only)...');
-      const response = await axios.post('http://localhost:5002/tts', { 
+      // CONSTITUTION: ONLY use backend TTS proxy or local Kokoro TTS
+      console.log('[TTS] Attempting TTS via backend proxy...');
+      const response = await axios.post('/api/tts', { 
         text, 
         voice: 'ff_siwis',  // CONSTITUTION: French female voice ONLY
         speed: 0.9  // Slower for B1 clarity
@@ -313,7 +315,7 @@ const App = () => {
         timeout: 30000 // 30 second timeout
       });
       
-      const audioUrl = `http://localhost:5002${response.data.audio_url}`;
+      const audioUrl = resolveAudioUrl(response.data.audio_url);
       console.log('[TTS] Kokoro French audio URL:', audioUrl);
       
       if (ttsAudioRef.current) {
@@ -386,7 +388,7 @@ const App = () => {
     setInterviewMessages([]);
     
     try {
-      const response = await axios.post('http://localhost:5003/api/ai-chat', {
+      const response = await axios.post('/api/ai-chat', {
         messages: [],
         context: context
       });
@@ -405,7 +407,7 @@ const App = () => {
     setInterviewMessages(prev => [...prev, userMessage]);
 
     try {
-      const response = await axios.post('http://localhost:5003/api/ai-chat', {
+      const response = await axios.post('/api/ai-chat', {
         messages: [...interviewMessages, userMessage],
         context: "Suite de l'entretien."
       });
@@ -491,7 +493,7 @@ const App = () => {
     // Mark attempt as completed on server
     if (currentAttemptId) {
       try {
-        await axios.post('http://localhost:5003/api/candidate/attempt/complete', {
+        await axios.post('/api/candidate/attempt/complete', {
           attemptId: currentAttemptId
         });
       } catch (err) {
@@ -502,7 +504,7 @@ const App = () => {
     // Submit results to server (if assignment exists)
     if (currentAssignment) {
       try {
-        await axios.post('http://localhost:5003/api/candidate/submit', {
+        await axios.post('/api/candidate/submit', {
           assignmentId: currentAssignment.id,
           answers,
           score: currentScore,
@@ -656,7 +658,7 @@ const App = () => {
     console.warn(`🚨 Exam abort triggered: ${reason}`);
     try {
       // Notify server about the abort
-      await axios.post('http://localhost:5003/api/candidate/attempt/abort', {
+      await axios.post('/api/candidate/attempt/abort', {
         attemptId: currentAttemptId,
         reason
       });
@@ -673,7 +675,7 @@ const App = () => {
       
       // Force logout via secure endpoint
       try {
-        await axios.post('http://localhost:5003/api/auth/logout-secure');
+        await axios.post('/api/auth/logout-secure');
       } catch (e) {
         // Ignore errors, force logout anyway
       }
@@ -698,7 +700,7 @@ const App = () => {
       if (hasStarted) {
         // Send abort beacon (synchronous couldn't be avoided)
         navigator.sendBeacon?.(
-          'http://localhost:5003/api/candidate/attempt/abort',
+          `${BACKEND_URL}/api/candidate/attempt/abort`,
           JSON.stringify({ attemptId: currentAttemptId, reason: 'refresh' })
         );
         e.preventDefault();
@@ -732,7 +734,7 @@ const App = () => {
       await abortExam('logout');
     } else {
       try {
-        await axios.post('http://localhost:5003/api/auth/logout-secure');
+        await axios.post('/api/auth/logout-secure');
       } catch (e) {
         // Ignore
       }
@@ -766,7 +768,7 @@ const App = () => {
   const handleStartExam = async (assignment) => {
     try {
       // Create server-side attempt record
-      const response = await axios.post('http://localhost:5003/api/candidate/attempt/start', {
+      const response = await axios.post('/api/candidate/attempt/start', {
         assignmentId: assignment.id,
         fingerprint: navigator.userAgent + '_' + screen.width + 'x' + screen.height
       });

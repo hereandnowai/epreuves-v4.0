@@ -53,11 +53,11 @@ const AdminDashboard = ({ user, onLogout }) => {
   const fetchData = async () => {
     try {
       const [candidatesRes, resultsRes, examsRes, requestsRes, attemptsRes] = await Promise.all([
-        axios.get('http://localhost:5003/api/admin/candidates', { withCredentials: true }),
-        axios.get('http://localhost:5003/api/admin/results', { withCredentials: true }),
-        axios.get('http://localhost:5003/api/exams/catalog', { withCredentials: true }),
-        axios.get('http://localhost:5003/api/admin/requests', { withCredentials: true }),
-        axios.get('http://localhost:5003/api/admin/attempts', { withCredentials: true })
+        axios.get('/api/admin/candidates', { withCredentials: true }),
+        axios.get('/api/admin/results', { withCredentials: true }),
+        axios.get('/api/exams/catalog', { withCredentials: true }),
+        axios.get('/api/admin/requests', { withCredentials: true }),
+        axios.get('/api/admin/attempts', { withCredentials: true })
       ]);
       setCandidates(candidatesRes.data);
       setResults(resultsRes.data);
@@ -73,7 +73,7 @@ const AdminDashboard = ({ user, onLogout }) => {
 
   const handlePublishResults = async (assignmentId) => {
     try {
-      await axios.post(`http://localhost:5003/api/admin/publish/${assignmentId}`, {}, { withCredentials: true });
+      await axios.post(`/api/admin/publish/${assignmentId}`, {}, { withCredentials: true });
       fetchData();
     } catch (err) {
       console.error('Error publishing results:', err);
@@ -89,7 +89,7 @@ const AdminDashboard = ({ user, onLogout }) => {
   const handleAssignExam = async () => {
     if (!selectedCandidate) return;
     try {
-      await axios.post('http://localhost:5003/api/admin/assign', { 
+      await axios.post('/api/admin/assign', { 
         candidateId: selectedCandidate.id,
         examId: selectedExamId 
       }, { withCredentials: true });
@@ -105,7 +105,7 @@ const AdminDashboard = ({ user, onLogout }) => {
   const handleAddCandidate = async (e) => {
     e.preventDefault();
     try {
-      await axios.post('http://localhost:5003/api/admin/candidates', newCandidate, { withCredentials: true });
+      await axios.post('/api/admin/candidates', newCandidate, { withCredentials: true });
       setShowAddModal(false);
       setNewCandidate({ email: '', password: '', name: '' });
       fetchData();
@@ -116,7 +116,7 @@ const AdminDashboard = ({ user, onLogout }) => {
 
   const handleApproveRequest = async (requestId) => {
     try {
-      await axios.post(`http://localhost:5003/api/admin/requests/${requestId}/approve`, {}, { withCredentials: true });
+      await axios.post(`/api/admin/requests/${requestId}/approve`, {}, { withCredentials: true });
       fetchData();
     } catch (err) {
       console.error('Error approving request:', err);
@@ -126,7 +126,7 @@ const AdminDashboard = ({ user, onLogout }) => {
 
   const handleRejectRequest = async (requestId) => {
     try {
-      await axios.post(`http://localhost:5003/api/admin/requests/${requestId}/reject`, {}, { withCredentials: true });
+      await axios.post(`/api/admin/requests/${requestId}/reject`, {}, { withCredentials: true });
       fetchData();
     } catch (err) {
       console.error('Error rejecting request:', err);
@@ -145,7 +145,7 @@ const AdminDashboard = ({ user, onLogout }) => {
     
     try {
       await axios.post(
-        `http://localhost:5003/api/admin/reassign/${reassignTarget.assignmentId}`, 
+        `/api/admin/reassign/${reassignTarget.assignmentId}`, 
         { mode: reassignMode },
         { withCredentials: true }
       );
@@ -163,7 +163,7 @@ const AdminDashboard = ({ user, onLogout }) => {
 
   const handleLogout = async () => {
     try {
-      await axios.post('http://localhost:5003/api/auth/logout', {}, { withCredentials: true });
+      await axios.post('/api/auth/logout', {}, { withCredentials: true });
       onLogout();
     } catch (err) {
       console.error('Logout error:', err);

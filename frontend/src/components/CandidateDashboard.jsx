@@ -31,11 +31,11 @@ const CandidateDashboard = ({ user, onLogout, onStartExam }) => {
   const fetchData = async () => {
     try {
       const [examsRes, assignmentsRes, requestsRes, resultsRes, abortedRes] = await Promise.all([
-        axios.get('http://localhost:5003/api/exams', { withCredentials: true }),
-        axios.get('http://localhost:5003/api/candidate/assignments', { withCredentials: true }).catch(() => ({ data: [] })),
-        axios.get('http://localhost:5003/api/candidate/requests', { withCredentials: true }).catch(() => ({ data: [] })),
-        axios.get('http://localhost:5003/api/candidate/results', { withCredentials: true }),
-        axios.get('http://localhost:5003/api/candidate/aborted-attempts', { withCredentials: true }).catch(() => ({ data: [] }))
+        axios.get('/api/exams', { withCredentials: true }),
+        axios.get('/api/candidate/assignments', { withCredentials: true }).catch(() => ({ data: [] })),
+        axios.get('/api/candidate/requests', { withCredentials: true }).catch(() => ({ data: [] })),
+        axios.get('/api/candidate/results', { withCredentials: true }),
+        axios.get('/api/candidate/aborted-attempts', { withCredentials: true }).catch(() => ({ data: [] }))
       ]);
       
       setExams(examsRes.data);
@@ -52,7 +52,7 @@ const CandidateDashboard = ({ user, onLogout, onStartExam }) => {
 
   const handleLogout = async () => {
     try {
-      await axios.post('http://localhost:5003/api/auth/logout-secure', {}, { withCredentials: true });
+      await axios.post('/api/auth/logout-secure', {}, { withCredentials: true });
       // Clear all local storage
       localStorage.clear();
       sessionStorage.clear();
@@ -72,7 +72,7 @@ const CandidateDashboard = ({ user, onLogout, onStartExam }) => {
     setPasswordSuccess('');
 
     try {
-      await axios.post('http://localhost:5003/api/auth/change-password', {
+      await axios.post('/api/auth/change-password', {
         currentPassword: passwordForm.current,
         newPassword: passwordForm.new,
         confirmPassword: passwordForm.confirm
@@ -92,7 +92,7 @@ const CandidateDashboard = ({ user, onLogout, onStartExam }) => {
   const handleRequestExam = async (examId) => {
     setRequestingExam(examId);
     try {
-      await axios.post('http://localhost:5003/api/candidate/request-exam', { examId }, { withCredentials: true });
+      await axios.post('/api/candidate/request-exam', { examId }, { withCredentials: true });
       await fetchData();
     } catch (err) {
       alert(err.response?.data?.error || 'Erreur lors de la demande');
@@ -115,7 +115,7 @@ const CandidateDashboard = ({ user, onLogout, onStartExam }) => {
 
     setReassignmentLoading(true);
     try {
-      await axios.post('http://localhost:5003/api/candidate/request-reassignment', {
+      await axios.post('/api/candidate/request-reassignment', {
         examId: selectedAbortedAttempt.exam_id,
         attemptId: selectedAbortedAttempt.id,
         explanation: reassignmentReason
