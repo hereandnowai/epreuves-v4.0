@@ -62,7 +62,6 @@ const App = () => {
 
   // Helper to resolve audio URLs to backend server
   const resolveAudioUrl = (url) => {
-  const resolveAudioUrl = (url) => {
     if (!url) return null;
     // If already absolute URL, return as-is
     if (url.startsWith('http://') || url.startsWith('https://')) return url;
