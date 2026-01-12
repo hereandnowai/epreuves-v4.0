@@ -6,7 +6,59 @@ const { spawn } = require('child_process');
 const path = require('path');
 const bcrypt = require('bcryptjs');
 const session = require('express-session');
+const rateLimit = require('express-rate-limit');
 require('dotenv').config();
+
+// ============================================================================
+//                         VALIDATION HELPERS
+// ============================================================================
+
+// Password strength validation (min 8 chars, uppercase, lowercase, number)
+function validatePasswordStrength(password) {
+  if (!password || password.length < 8) {
+    return { valid: false, error: 'Le mot de passe doit contenir au moins 8 caractères' };
+  }
+  if (!/[A-Z]/.test(password)) {
+    return { valid: false, error: 'Le mot de passe doit contenir au moins une majuscule' };
+  }
+  if (!/[a-z]/.test(password)) {
+    return { valid: false, error: 'Le mot de passe doit contenir au moins une minuscule' };
+  }
+  if (!/[0-9]/.test(password)) {
+    return { valid: false, error: 'Le mot de passe doit contenir au moins un chiffre' };
+  }
+  return { valid: true };
+}
+
+// Mobile number format validation (French formats: +33, 06, 07, or international)
+function validateMobileNumber(mobile) {
+  if (!mobile) {
+    return { valid: false, error: 'Le numéro de mobile est requis' };
+  }
+  // Accept various formats: +33612345678, 0612345678, 06 12 34 56 78, etc.
+  const cleaned = mobile.replace(/[\s\-\.]/g, '');
+  // French mobile: starts with 06 or 07, or +33 6/7
+  const frenchMobileRegex = /^(\+33|0033|0)[67]\d{8}$/;
+  // International: starts with + and has 10-15 digits
+  const internationalRegex = /^\+\d{10,15}$/;
+  
+  if (frenchMobileRegex.test(cleaned) || internationalRegex.test(cleaned)) {
+    return { valid: true };
+  }
+  return { valid: false, error: 'Format de numéro de mobile invalide' };
+}
+
+// Email format validation
+function validateEmail(email) {
+  if (!email) {
+    return { valid: false, error: 'L\'email est requis' };
+  }
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  if (!emailRegex.test(email)) {
+    return { valid: false, error: 'Format d\'email invalide' };
+  }
+  return { valid: true };
+}
 
 // ============================================================================
 //                         APPLICATION CONSTITUTION
@@ -133,6 +185,10 @@ function validateReassignmentMode(mode) {
 
 const app = express();
 const port = process.env.PORT || 5003;
+
+// Trust proxy (required when behind Cloudflare/tunnel/reverse proxy)
+// This enables proper session cookies and rate-limiting when behind a proxy
+app.set('trust proxy', 1);
 
 // Allow multiple frontend origins (dev ports can vary + production URL)
 const allowedOrigins = [
@@ -468,6 +524,93 @@ IMPORTANT: Réponds UNIQUEMENT au format JSON strict avec la structure suivante 
 // AUTHENTICATION ROUTES
 // ============================================================
 
+// Rate limiters for security
+const authRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 10, // 10 attempts per window
+  message: { error: 'Trop de tentatives. Réessayez dans 15 minutes.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+  validate: { xForwardedForHeader: false } // Disable validation since we trust proxy
+});
+
+const registerRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 5, // 5 registration attempts per window
+  message: { error: 'Trop de tentatives d\'inscription. Réessayez dans 15 minutes.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+  validate: { xForwardedForHeader: false } // Disable validation since we trust proxy
+});
+
+// User Self-Registration
+app.post('/api/auth/register', registerRateLimiter, async (req, res) => {
+  const { firstName, lastName, email, mobile, password, confirmPassword } = req.body;
+
+  // Validate required fields
+  if (!firstName || !lastName || !email || !mobile || !password || !confirmPassword) {
+    return res.status(400).json({ error: 'Tous les champs sont obligatoires' });
+  }
+
+  // Validate names
+  if (firstName.trim().length < 2 || lastName.trim().length < 2) {
+    return res.status(400).json({ error: 'Le prénom et le nom doivent contenir au moins 2 caractères' });
+  }
+
+  // Validate email format
+  const emailValidation = validateEmail(email);
+  if (!emailValidation.valid) {
+    return res.status(400).json({ error: emailValidation.error });
+  }
+
+  // Validate mobile number
+  const mobileValidation = validateMobileNumber(mobile);
+  if (!mobileValidation.valid) {
+    return res.status(400).json({ error: mobileValidation.error });
+  }
+
+  // Validate password strength
+  const passwordValidation = validatePasswordStrength(password);
+  if (!passwordValidation.valid) {
+    return res.status(400).json({ error: passwordValidation.error });
+  }
+
+  // Validate password confirmation
+  if (password !== confirmPassword) {
+    return res.status(400).json({ error: 'Les mots de passe ne correspondent pas' });
+  }
+
+  try {
+    // Check email uniqueness
+    const existingUser = await pool.query('SELECT id FROM users WHERE email = $1', [email.toLowerCase().trim()]);
+    if (existingUser.rows.length > 0) {
+      return res.status(400).json({ error: 'Cet email est déjà utilisé' });
+    }
+
+    // Hash password
+    const passwordHash = await bcrypt.hash(password, 10);
+
+    // Create user with candidate role
+    const fullName = `${firstName.trim()} ${lastName.trim()}`;
+    const result = await pool.query(
+      'INSERT INTO users (email, password_hash, role, name, mobile) VALUES ($1, $2, $3, $4, $5) RETURNING id, email, name, role',
+      [email.toLowerCase().trim(), passwordHash, 'candidate', fullName, mobile.replace(/[\s\-\.]/g, '')]
+    );
+
+    console.log(`[AUTH] New user registered: ${email}`);
+    res.status(201).json({
+      message: 'Compte créé avec succès',
+      user: result.rows[0]
+    });
+  } catch (err) {
+    console.error('Registration error:', err);
+    if (err.code === '23505') {
+      return res.status(400).json({ error: 'Cet email est déjà utilisé' });
+    }
+    res.status(500).json({ error: 'Erreur serveur lors de l\'inscription' });
+  }
+});
+
 // Login
 app.post('/api/auth/login', async (req, res) => {
   const { email, password } = req.body;
@@ -529,8 +672,113 @@ app.get('/api/auth/me', async (req, res) => {
   }
 });
 
-// Change password
-app.post('/api/auth/change-password', async (req, res) => {
+// Change credentials (password and/or email)
+// Enhanced endpoint that supports changing password, email, or both
+app.post('/api/auth/change-credentials', authRateLimiter, async (req, res) => {
+  if (!req.session.userId) {
+    return res.status(401).json({ error: 'Non connecté' });
+  }
+
+  const { currentPassword, newPassword, confirmPassword, newEmail } = req.body;
+
+  // Current password is always required for security
+  if (!currentPassword) {
+    return res.status(400).json({ error: 'Le mot de passe actuel est requis' });
+  }
+
+  // At least one change must be requested
+  if (!newPassword && !newEmail) {
+    return res.status(400).json({ error: 'Veuillez fournir un nouveau mot de passe ou email' });
+  }
+
+  // Validate new password if provided
+  if (newPassword) {
+    if (!confirmPassword) {
+      return res.status(400).json({ error: 'La confirmation du mot de passe est requise' });
+    }
+    if (newPassword !== confirmPassword) {
+      return res.status(400).json({ error: 'Les mots de passe ne correspondent pas' });
+    }
+    const passwordValidation = validatePasswordStrength(newPassword);
+    if (!passwordValidation.valid) {
+      return res.status(400).json({ error: passwordValidation.error });
+    }
+  }
+
+  // Validate new email if provided
+  if (newEmail) {
+    const emailValidation = validateEmail(newEmail);
+    if (!emailValidation.valid) {
+      return res.status(400).json({ error: emailValidation.error });
+    }
+  }
+
+  try {
+    // Verify user exists and current password is correct
+    const user = await pool.query('SELECT * FROM users WHERE id = $1', [req.session.userId]);
+    if (user.rows.length === 0) {
+      return res.status(404).json({ error: 'Utilisateur non trouvé' });
+    }
+
+    const validPassword = await bcrypt.compare(currentPassword, user.rows[0].password_hash);
+    if (!validPassword) {
+      return res.status(401).json({ error: 'Mot de passe actuel incorrect' });
+    }
+
+    // Check email uniqueness if changing email
+    if (newEmail && newEmail.toLowerCase().trim() !== user.rows[0].email) {
+      const existingEmail = await pool.query('SELECT id FROM users WHERE email = $1 AND id != $2', 
+        [newEmail.toLowerCase().trim(), req.session.userId]);
+      if (existingEmail.rows.length > 0) {
+        return res.status(400).json({ error: 'Cet email est déjà utilisé' });
+      }
+    }
+
+    // Build update query dynamically
+    const updates = [];
+    const values = [];
+    let paramIndex = 1;
+
+    if (newPassword) {
+      const newPasswordHash = await bcrypt.hash(newPassword, 10);
+      updates.push(`password_hash = $${paramIndex++}`);
+      values.push(newPasswordHash);
+    }
+
+    if (newEmail && newEmail.toLowerCase().trim() !== user.rows[0].email) {
+      updates.push(`email = $${paramIndex++}`);
+      values.push(newEmail.toLowerCase().trim());
+    }
+
+    if (updates.length > 0) {
+      values.push(req.session.userId);
+      await pool.query(
+        `UPDATE users SET ${updates.join(', ')} WHERE id = $${paramIndex}`,
+        values
+      );
+    }
+
+    console.log(`[AUTH] Credentials updated for user ${req.session.userId}`);
+
+    // Invalidate session to force re-login (security best practice)
+    req.session.destroy((err) => {
+      if (err) {
+        console.error('Session destroy error:', err);
+      }
+    });
+
+    res.json({ 
+      message: 'Identifiants modifiés avec succès. Veuillez vous reconnecter.',
+      requiresLogin: true
+    });
+  } catch (err) {
+    console.error('Credential change error:', err);
+    res.status(500).json({ error: 'Erreur serveur' });
+  }
+});
+
+// Legacy change-password endpoint (backward compatibility)
+app.post('/api/auth/change-password', authRateLimiter, async (req, res) => {
   if (!req.session.userId) {
     return res.status(401).json({ error: 'Non connecté' });
   }
@@ -545,8 +793,10 @@ app.post('/api/auth/change-password', async (req, res) => {
     return res.status(400).json({ error: 'Les mots de passe ne correspondent pas' });
   }
 
-  if (newPassword.length < 6) {
-    return res.status(400).json({ error: 'Le mot de passe doit contenir au moins 6 caractères' });
+  // Use stronger validation
+  const passwordValidation = validatePasswordStrength(newPassword);
+  if (!passwordValidation.valid) {
+    return res.status(400).json({ error: passwordValidation.error });
   }
 
   try {
@@ -1417,9 +1667,23 @@ app.get('/api/health', async (req, res) => {
   }
 });
 
-// Start server with LLM auto-detection
+// Start server with LLM auto-detection and database migrations
 async function startServer() {
   await detectLLMProvider();
+  
+  // Run database migrations (add columns if they don't exist)
+  try {
+    // Add mobile column to users table if it doesn't exist
+    await pool.query(`
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS mobile VARCHAR(20)
+    `);
+    console.log('[DB] Migrations checked/applied successfully');
+  } catch (err) {
+    // Column might already exist or table structure is fine
+    if (!err.message.includes('already exists')) {
+      console.error('[DB] Migration warning:', err.message);
+    }
+  }
   
   app.listen(port, () => {
     console.log(`Server running on port ${port}`);

@@ -767,6 +767,7 @@ async function seed() {
         password_hash VARCHAR(255) NOT NULL,
         role VARCHAR(20) NOT NULL CHECK (role IN ('admin', 'candidate')),
         name VARCHAR(255),
+        mobile VARCHAR(20),
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       )
     `);

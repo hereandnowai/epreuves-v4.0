@@ -3,7 +3,7 @@ import axios from 'axios';
 import { 
   LogOut, Lock, Unlock, Play, Clock, Award, 
   CheckCircle, XCircle, Key, AlertCircle, Send, Loader,
-  Eye, EyeOff, RefreshCw
+  Eye, EyeOff, RefreshCw, Mail
 } from 'lucide-react';
 
 const CandidateDashboard = ({ user, onLogout, onStartExam }) => {
@@ -19,7 +19,7 @@ const CandidateDashboard = ({ user, onLogout, onStartExam }) => {
   const [selectedAbortedAttempt, setSelectedAbortedAttempt] = useState(null);
   const [reassignmentReason, setReassignmentReason] = useState('');
   const [reassignmentLoading, setReassignmentLoading] = useState(false);
-  const [passwordForm, setPasswordForm] = useState({ current: '', new: '', confirm: '' });
+  const [passwordForm, setPasswordForm] = useState({ current: '', new: '', confirm: '', newEmail: '' });
   const [passwordError, setPasswordError] = useState('');
   const [passwordSuccess, setPasswordSuccess] = useState('');
   const [showPasswordFields, setShowPasswordFields] = useState({ current: false, new: false, confirm: false });
@@ -71,21 +71,44 @@ const CandidateDashboard = ({ user, onLogout, onStartExam }) => {
     setPasswordError('');
     setPasswordSuccess('');
 
+    // Validate - must change at least password or email
+    if (!passwordForm.new && !passwordForm.newEmail) {
+      setPasswordError('Veuillez fournir un nouveau mot de passe ou email');
+      return;
+    }
+
+    // If changing password, confirm must match
+    if (passwordForm.new && passwordForm.new !== passwordForm.confirm) {
+      setPasswordError('Les mots de passe ne correspondent pas');
+      return;
+    }
+
     try {
-      await axios.post('/api/auth/change-password', {
+      const response = await axios.post('/api/auth/change-credentials', {
         currentPassword: passwordForm.current,
-        newPassword: passwordForm.new,
-        confirmPassword: passwordForm.confirm
+        newPassword: passwordForm.new || undefined,
+        confirmPassword: passwordForm.confirm || undefined,
+        newEmail: passwordForm.newEmail || undefined
       }, { withCredentials: true });
       
-      setPasswordSuccess('Mot de passe modifié avec succès');
-      setPasswordForm({ current: '', new: '', confirm: '' });
-      setTimeout(() => {
-        setShowPasswordModal(false);
-        setPasswordSuccess('');
-      }, 2000);
+      // Check if re-login is required
+      if (response.data.requiresLogin) {
+        setPasswordSuccess('Identifiants modifiés. Reconnexion requise...');
+        setPasswordForm({ current: '', new: '', confirm: '', newEmail: '' });
+        setTimeout(() => {
+          setShowPasswordModal(false);
+          onLogout(); // Force re-login
+        }, 2000);
+      } else {
+        setPasswordSuccess('Modifié avec succès');
+        setPasswordForm({ current: '', new: '', confirm: '', newEmail: '' });
+        setTimeout(() => {
+          setShowPasswordModal(false);
+          setPasswordSuccess('');
+        }, 2000);
+      }
     } catch (err) {
-      setPasswordError(err.response?.data?.error || 'Erreur lors du changement de mot de passe');
+      setPasswordError(err.response?.data?.error || 'Erreur lors du changement');
     }
   };
 
@@ -393,7 +416,10 @@ const CandidateDashboard = ({ user, onLogout, onStartExam }) => {
       {showPasswordModal && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
           <div className="bg-white rounded-2xl p-8 w-full max-w-md shadow-2xl">
-            <h3 className="text-xl font-black text-slate-800 mb-6">Changer le mot de passe</h3>
+            <h3 className="text-xl font-black text-slate-800 mb-6 flex items-center gap-2">
+              <Key className="w-5 h-5" />
+              Paramètres de sécurité
+            </h3>
             <form onSubmit={handleChangePassword} className="space-y-4">
               {passwordError && (
                 <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl flex items-center gap-2">
@@ -427,8 +453,23 @@ const CandidateDashboard = ({ user, onLogout, onStartExam }) => {
                   </button>
                 </div>
               </div>
-              <div>
-                <label className="block text-sm font-bold text-slate-600 mb-2">Nouveau mot de passe</label>
+
+              <div className="border-t border-slate-100 pt-4">
+                <label className="block text-sm font-bold text-slate-600 mb-2">Nouvel email (optionnel)</label>
+                <div className="relative">
+                  <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
+                  <input
+                    type="email"
+                    value={passwordForm.newEmail}
+                    onChange={(e) => setPasswordForm({ ...passwordForm, newEmail: e.target.value })}
+                    className="w-full pl-10 pr-4 py-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-red-500 outline-none"
+                    placeholder="nouveau@email.com"
+                  />
+                </div>
+              </div>
+
+              <div className="border-t border-slate-100 pt-4">
+                <label className="block text-sm font-bold text-slate-600 mb-2">Nouveau mot de passe (optionnel)</label>
                 <div className="relative">
                   <input
                     type={showPasswordFields.new ? 'text' : 'password'}
@@ -467,10 +508,12 @@ const CandidateDashboard = ({ user, onLogout, onStartExam }) => {
                   </button>
                 </div>
               </div>
+
+              <p className="text-xs text-slate-400">Le mot de passe doit contenir 8+ caractères, majuscule, minuscule et chiffre.</p>
               <div className="flex gap-3 pt-4">
                 <button
                   type="button"
-                  onClick={() => { setShowPasswordModal(false); setPasswordError(''); }}
+                  onClick={() => { setShowPasswordModal(false); setPasswordError(''); setPasswordForm({ current: '', new: '', confirm: '', newEmail: '' }); }}
                   className="flex-1 px-4 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl transition-all"
                 >
                   Annuler

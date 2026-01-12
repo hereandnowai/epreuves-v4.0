@@ -4,7 +4,7 @@ import {
   Users, FileText, CheckCircle, Clock, XCircle, 
   LogOut, Eye, EyeOff, Send, Plus, Mail, Lock, User,
   BookOpen, ClipboardList, AlertTriangle, RefreshCw,
-  Check, X
+  Check, X, Key, AlertCircle
 } from 'lucide-react';
 
 // ============================================================================
@@ -45,6 +45,18 @@ const AdminDashboard = ({ user, onLogout }) => {
   const [showReassignModal, setShowReassignModal] = useState(false);
   const [reassignTarget, setReassignTarget] = useState(null); // { assignmentId, candidateName, examName }
   const [reassignMode, setReassignMode] = useState('reset'); // 'resume' or 'reset'
+
+  // Security settings modal state
+  const [showSecurityModal, setShowSecurityModal] = useState(false);
+  const [securityForm, setSecurityForm] = useState({
+    currentPassword: '',
+    newPassword: '',
+    confirmPassword: '',
+    newEmail: ''
+  });
+  const [securityError, setSecurityError] = useState('');
+  const [securitySuccess, setSecuritySuccess] = useState('');
+  const [showSecurityPasswords, setShowSecurityPasswords] = useState({ current: false, new: false, confirm: false });
 
   useEffect(() => {
     fetchData();
@@ -170,6 +182,46 @@ const AdminDashboard = ({ user, onLogout }) => {
     }
   };
 
+  // Handle credential change (password and/or email)
+  const handleChangeCredentials = async (e) => {
+    e.preventDefault();
+    setSecurityError('');
+    setSecuritySuccess('');
+
+    // Validate
+    if (!securityForm.currentPassword) {
+      setSecurityError('Le mot de passe actuel est requis');
+      return;
+    }
+
+    if (!securityForm.newPassword && !securityForm.newEmail) {
+      setSecurityError('Veuillez fournir un nouveau mot de passe ou email');
+      return;
+    }
+
+    if (securityForm.newPassword && securityForm.newPassword !== securityForm.confirmPassword) {
+      setSecurityError('Les mots de passe ne correspondent pas');
+      return;
+    }
+
+    try {
+      await axios.post('/api/auth/change-credentials', {
+        currentPassword: securityForm.currentPassword,
+        newPassword: securityForm.newPassword || undefined,
+        confirmPassword: securityForm.confirmPassword || undefined,
+        newEmail: securityForm.newEmail || undefined
+      }, { withCredentials: true });
+
+      setSecuritySuccess('Identifiants modifiés. Reconnexion requise...');
+      setTimeout(() => {
+        setShowSecurityModal(false);
+        onLogout(); // Force re-login
+      }, 2000);
+    } catch (err) {
+      setSecurityError(err.response?.data?.error || 'Erreur lors de la modification');
+    }
+  };
+
   const getStatusBadge = (status) => {
     const styles = {
       pending: 'bg-slate-100 text-slate-600',
@@ -228,13 +280,22 @@ const AdminDashboard = ({ user, onLogout }) => {
               <p className="text-sm text-slate-500">Bienvenue, {user.name}</p>
             </div>
           </div>
-          <button
-            onClick={handleLogout}
-            className="flex items-center gap-2 px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl transition-all"
-          >
-            <LogOut className="w-4 h-4" />
-            <span className="text-sm font-bold">Déconnexion</span>
-          </button>
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => setShowSecurityModal(true)}
+              className="flex items-center gap-2 px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl transition-all"
+            >
+              <Key className="w-4 h-4" />
+              <span className="text-sm font-bold">Sécurité</span>
+            </button>
+            <button
+              onClick={handleLogout}
+              className="flex items-center gap-2 px-4 py-2 bg-red-100 hover:bg-red-200 text-red-700 rounded-xl transition-all"
+            >
+              <LogOut className="w-4 h-4" />
+              <span className="text-sm font-bold">Déconnexion</span>
+            </button>
+          </div>
         </div>
       </header>
 
@@ -771,6 +832,127 @@ const AdminDashboard = ({ user, onLogout }) => {
                 {reassignMode === 'resume' ? 'Reprendre' : 'Réinitialiser'}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Security Settings Modal */}
+      {showSecurityModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+          <div className="bg-white rounded-2xl p-8 w-full max-w-md shadow-2xl">
+            <h3 className="text-xl font-black text-slate-800 mb-6 flex items-center gap-2">
+              <Key className="w-5 h-5" />
+              Paramètres de sécurité
+            </h3>
+            <form onSubmit={handleChangeCredentials} className="space-y-4">
+              {securityError && (
+                <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4" />
+                  <span className="text-sm">{securityError}</span>
+                </div>
+              )}
+              {securitySuccess && (
+                <div className="bg-emerald-50 border border-emerald-200 text-emerald-700 px-4 py-3 rounded-xl flex items-center gap-2">
+                  <CheckCircle className="w-4 h-4" />
+                  <span className="text-sm">{securitySuccess}</span>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-sm font-bold text-slate-600 mb-2">Mot de passe actuel *</label>
+                <div className="relative">
+                  <input
+                    type={showSecurityPasswords.current ? 'text' : 'password'}
+                    value={securityForm.currentPassword}
+                    onChange={(e) => setSecurityForm({ ...securityForm, currentPassword: e.target.value })}
+                    className="w-full px-4 py-3 pr-12 border border-slate-200 rounded-xl focus:ring-2 focus:ring-red-500 outline-none"
+                    placeholder="Requis pour toute modification"
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowSecurityPasswords({ ...showSecurityPasswords, current: !showSecurityPasswords.current })}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                  >
+                    {showSecurityPasswords.current ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                  </button>
+                </div>
+              </div>
+
+              <div className="border-t border-slate-100 pt-4">
+                <p className="text-xs text-slate-500 mb-3">Modifier l'email (optionnel)</p>
+                <div className="relative">
+                  <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
+                  <input
+                    type="email"
+                    value={securityForm.newEmail}
+                    onChange={(e) => setSecurityForm({ ...securityForm, newEmail: e.target.value })}
+                    className="w-full pl-10 pr-4 py-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-red-500 outline-none"
+                    placeholder="nouvel@email.com"
+                  />
+                </div>
+              </div>
+
+              <div className="border-t border-slate-100 pt-4">
+                <p className="text-xs text-slate-500 mb-3">Modifier le mot de passe (optionnel)</p>
+                <div className="space-y-3">
+                  <div className="relative">
+                    <input
+                      type={showSecurityPasswords.new ? 'text' : 'password'}
+                      value={securityForm.newPassword}
+                      onChange={(e) => setSecurityForm({ ...securityForm, newPassword: e.target.value })}
+                      className="w-full px-4 py-3 pr-12 border border-slate-200 rounded-xl focus:ring-2 focus:ring-red-500 outline-none"
+                      placeholder="Nouveau mot de passe"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowSecurityPasswords({ ...showSecurityPasswords, new: !showSecurityPasswords.new })}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                    >
+                      {showSecurityPasswords.new ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                    </button>
+                  </div>
+                  <div className="relative">
+                    <input
+                      type={showSecurityPasswords.confirm ? 'text' : 'password'}
+                      value={securityForm.confirmPassword}
+                      onChange={(e) => setSecurityForm({ ...securityForm, confirmPassword: e.target.value })}
+                      className="w-full px-4 py-3 pr-12 border border-slate-200 rounded-xl focus:ring-2 focus:ring-red-500 outline-none"
+                      placeholder="Confirmer le nouveau mot de passe"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowSecurityPasswords({ ...showSecurityPasswords, confirm: !showSecurityPasswords.confirm })}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                    >
+                      {showSecurityPasswords.confirm ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <p className="text-xs text-slate-400">Le mot de passe doit contenir 8+ caractères, majuscule, minuscule et chiffre.</p>
+
+              <div className="flex gap-3 pt-4">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowSecurityModal(false);
+                    setSecurityError('');
+                    setSecurityForm({ currentPassword: '', newPassword: '', confirmPassword: '', newEmail: '' });
+                  }}
+                  className="flex-1 px-4 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl transition-all"
+                >
+                  Annuler
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 px-4 py-3 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl transition-all"
+                >
+                  Modifier
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
