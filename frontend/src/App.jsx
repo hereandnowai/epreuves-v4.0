@@ -13,7 +13,25 @@ import CandidateDashboard from './components/CandidateDashboard';
 // Configure axios to send credentials
 axios.defaults.withCredentials = true;
 
-const BACKEND_URL = import.meta.env.VITE_API_URL || 'http://localhost:5006';
+// Auto-detect backend URL based on environment
+const getBackendUrl = () => {
+  // 1. Explicit env var takes priority
+  if (import.meta.env.VITE_API_URL) {
+    return import.meta.env.VITE_API_URL;
+  }
+  
+  // 2. Production detection: Cloudflare Pages or custom domain
+  const hostname = window.location.hostname;
+  if (hostname.includes('pages.dev') || hostname.includes('ruthranraghavan.com') || hostname.includes('hereandnow.co.in')) {
+    return 'https://epreuves-api.ruthranraghavan.com';
+  }
+  
+  // 3. Default to localhost for development
+  return 'http://localhost:5006';
+};
+
+const BACKEND_URL = getBackendUrl();
+console.log('[API] Using backend URL:', BACKEND_URL);
 axios.defaults.baseURL = BACKEND_URL;
 
 const App = () => {
