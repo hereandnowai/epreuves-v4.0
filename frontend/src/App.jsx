@@ -56,7 +56,8 @@ const App = () => {
   const [examActive, setExamActive] = useState(false); // True when candidate is taking exam
   const [currentAssignment, setCurrentAssignment] = useState(null); // Current exam assignment
   const [aiLoading, setAiLoading] = useState(false);
-  const [aiResults, setAiResults] = useState({}); // Stores results per question ID
+  const [aiResults, setAiResults] = useState({}); // Stores submission status per question ID (for candidate display)
+  const aiEvaluationsRef = useRef({}); // Stores FULL AI evaluations (for backend/admin only)
   const [interviewMessages, setInterviewMessages] = useState([]);
   const [isInterviewRunning, setIsInterviewRunning] = useState(false);
   const [isListening, setIsListening] = useState(false);
@@ -278,7 +279,10 @@ const App = () => {
         question_text: questionText,
         context_text: contextText
       });
-      setAiResults(prev => ({ ...prev, [questionId]: response.data }));
+      // IMPROVEMENT #2: Store full evaluation in ref (for admin/backend), show only status to candidate
+      aiEvaluationsRef.current[questionId] = response.data;
+      // Show only submission status to candidate (not the actual scores/feedback)
+      setAiResults(prev => ({ ...prev, [questionId]: { submitted: true, word_count: response.data.word_count } }));
     } catch (error) {
       console.error('AI Evaluation error:', error);
       alert('Erreur lors de l\'évaluation AI. Assurez-vous que le serveur backend et Ollama sont lancés.');
@@ -502,8 +506,10 @@ const App = () => {
         });
       });
     });
+    // IMPROVEMENT #3: Don't show score to candidate - score is calculated for backend only
+    // Candidate will see results only after admin publishes them
     setScore(currentScore);
-    setShowResults(true);
+    setShowResults(true); // Will show a "pending publication" message, not the actual score
     scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
     if (audioRef.current) audioRef.current.pause();
 
@@ -526,7 +532,7 @@ const App = () => {
           answers,
           score: currentScore,
           totalPoints,
-          aiEvaluations: aiResults
+          aiEvaluations: aiEvaluationsRef.current // Use full evaluations from ref, not display-only state
         });
       } catch (err) {
         console.error('Error submitting results:', err);
@@ -744,6 +750,87 @@ const App = () => {
       window.removeEventListener('offline', handleOffline);
     };
   }, [examActive, currentAttemptId, hasStarted]);
+
+  // EXAM SECURITY: Copy/Paste Prevention (Improvement #1)
+  // Blocks copy, cut, paste, context menu, and keyboard shortcuts during active exam
+  useEffect(() => {
+    if (!examActive || !hasStarted) return;
+
+    // Block copy/cut/paste events
+    const handleCopy = (e) => {
+      e.preventDefault();
+      console.warn('[EXAM SECURITY] Copy attempt blocked');
+      return false;
+    };
+
+    const handleCut = (e) => {
+      e.preventDefault();
+      console.warn('[EXAM SECURITY] Cut attempt blocked');
+      return false;
+    };
+
+    const handlePaste = (e) => {
+      e.preventDefault();
+      console.warn('[EXAM SECURITY] Paste attempt blocked');
+      return false;
+    };
+
+    // Block context menu (right-click)
+    const handleContextMenu = (e) => {
+      e.preventDefault();
+      console.warn('[EXAM SECURITY] Context menu blocked');
+      return false;
+    };
+
+    // Block keyboard shortcuts (Ctrl+C, Ctrl+V, Ctrl+X, Cmd+C, Cmd+V, Cmd+X)
+    const handleKeyDown = (e) => {
+      if ((e.ctrlKey || e.metaKey) && ['c', 'v', 'x'].includes(e.key.toLowerCase())) {
+        e.preventDefault();
+        console.warn(`[EXAM SECURITY] Keyboard shortcut ${e.key} blocked`);
+        return false;
+      }
+    };
+
+    // Block drag/drop for text (prevents drag-paste workaround)
+    const handleDragStart = (e) => {
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') {
+        e.preventDefault();
+        console.warn('[EXAM SECURITY] Drag attempt blocked');
+        return false;
+      }
+    };
+
+    const handleDrop = (e) => {
+      // Only block if dropping text content
+      if (e.dataTransfer && e.dataTransfer.types.includes('text/plain')) {
+        e.preventDefault();
+        console.warn('[EXAM SECURITY] Drop attempt blocked');
+        return false;
+      }
+    };
+
+    // Attach listeners to document
+    document.addEventListener('copy', handleCopy);
+    document.addEventListener('cut', handleCut);
+    document.addEventListener('paste', handlePaste);
+    document.addEventListener('contextmenu', handleContextMenu);
+    document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('dragstart', handleDragStart);
+    document.addEventListener('drop', handleDrop);
+
+    console.log('[EXAM SECURITY] Copy/paste prevention ENABLED');
+
+    return () => {
+      document.removeEventListener('copy', handleCopy);
+      document.removeEventListener('cut', handleCut);
+      document.removeEventListener('paste', handlePaste);
+      document.removeEventListener('contextmenu', handleContextMenu);
+      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('dragstart', handleDragStart);
+      document.removeEventListener('drop', handleDrop);
+      console.log('[EXAM SECURITY] Copy/paste prevention DISABLED');
+    };
+  }, [examActive, hasStarted]);
 
   const handleAuthLogout = async () => {
     // If exam is active, abort it first
@@ -1145,48 +1232,26 @@ const App = () => {
                                   />
                                 </div>
 
-                                {/* AI Results Display */}
-                                {aiResults[q.id] && (
-                                  <div className="mt-8 p-6 bg-slate-900 rounded-[2rem] text-white shadow-2xl relative overflow-hidden animate-in fade-in slide-in-from-top-4 duration-500">
+                                {/* AI Results Display - IMPROVEMENT #2: Show confirmation only, not scores */}
+                                {aiResults[q.id]?.submitted && (
+                                  <div className="mt-8 p-6 bg-emerald-900 rounded-[2rem] text-white shadow-2xl relative overflow-hidden animate-in fade-in slide-in-from-top-4 duration-500">
                                     <div className="absolute top-0 right-0 p-8 opacity-10">
-                                      <Sparkles className="w-24 h-24" />
+                                      <CheckCircle className="w-24 h-24" />
                                     </div>
                                     <div className="relative z-10">
-                                      <div className="flex items-center justify-between mb-6">
-                                        <div className="flex items-center gap-3">
-                                          <div className="p-2 bg-emerald-500 rounded-xl">
-                                            <Award className="w-5 h-5" />
-                                          </div>
-                                          <div>
-                                            <h5 className="text-sm font-black uppercase tracking-widest text-emerald-300">Résultat de l'Évaluation</h5>
-                                            <p className="text-xs text-slate-400 font-bold">Correction Formelle DELF B1</p>
-                                          </div>
+                                      <div className="flex items-center gap-4">
+                                        <div className="p-3 bg-emerald-500 rounded-xl">
+                                          <CheckCircle className="w-6 h-6" />
                                         </div>
-                                        <div className="text-right">
-                                          <div className="text-4xl font-black text-white italic">{aiResults[q.id].score}<span className="text-lg opacity-40 not-italic ml-1">/25</span></div>
+                                        <div>
+                                          <h5 className="text-lg font-black uppercase tracking-widest text-emerald-300">Production Soumise</h5>
+                                          <p className="text-sm text-emerald-100/70 font-medium mt-1">
+                                            Votre production écrite a été soumise pour évaluation.
+                                          </p>
+                                          <p className="text-xs text-emerald-200/50 mt-2">
+                                            {aiResults[q.id].word_count} mots • Les résultats seront disponibles après publication par l'examinateur.
+                                          </p>
                                         </div>
-                                      </div>
-
-                                      <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-8">
-                                          {[
-                                            { label: 'Tâche', key: 'realisation' },
-                                            { label: 'Cohérence', key: 'coherence' },
-                                            { label: 'Socio', key: 'sociolinguistique' },
-                                            { label: 'Lexique', key: 'lexique' },
-                                            { label: 'Grammaire', key: 'morphosyntaxe' }
-                                          ].map(item => (
-                                            <div key={item.key} className="bg-white/5 rounded-2xl p-3 border border-white/10 text-center">
-                                              <div className="text-[10px] font-black uppercase tracking-tighter text-slate-400 mb-1">{item.label}</div>
-                                              <div className="text-lg font-black text-indigo-400">{aiResults[q.id].breakdown[item.key]}<span className="text-[10px] opacity-40">/5</span></div>
-                                            </div>
-                                          ))}
-                                      </div>
-
-                                      <div className="bg-white/5 rounded-2xl p-4 border border-white/10 relative">
-                                        <div className="absolute -top-3 left-4 px-2 bg-slate-900 text-[10px] font-black uppercase tracking-widest text-indigo-400">Feedback Appréciation</div>
-                                        <p className="text-sm text-slate-200 leading-relaxed italic">
-                                          "{aiResults[q.id].feedback}"
-                                        </p>
                                       </div>
                                     </div>
                                   </div>
@@ -1767,28 +1832,36 @@ const App = () => {
         </div>
       </footer>
 
-      {/* Results Overlay (Simplified for now, can be expanded to full page if needed) */}
+      {/* Results Overlay - IMPROVEMENT #3: Show pending publication message, not score */}
       {showResults && (
         <div className="fixed inset-0 z-[100] bg-slate-900/60 backdrop-blur-xl flex items-center justify-center p-6 animate-in fade-in duration-500">
           <div className="bg-white rounded-[3rem] shadow-2xl max-w-2xl w-full p-12 text-center relative overflow-hidden animate-in zoom-in-95 duration-500">
-            <div className="absolute top-0 left-0 right-0 h-3 bg-gradient-to-r from-exam-secondary via-exam-accent to-exam-primary"></div>
+            <div className="absolute top-0 left-0 right-0 h-3 bg-gradient-to-r from-emerald-500 via-emerald-400 to-teal-500"></div>
             
-            <div className="w-32 h-32 bg-amber-50 rounded-full flex items-center justify-center mx-auto mb-10 shadow-inner">
-              <Award className="w-16 h-16 text-amber-500 animate-bounce" />
+            <div className="w-32 h-32 bg-emerald-50 rounded-full flex items-center justify-center mx-auto mb-10 shadow-inner">
+              <CheckCircle className="w-16 h-16 text-emerald-500" />
             </div>
             
-            <h2 className="text-6xl font-black text-slate-800 mb-4 tracking-tighter">
-              {Math.round((score/totalPoints) * 100)}%
+            <h2 className="text-4xl font-black text-slate-800 mb-4 tracking-tighter">
+              Examen Soumis
             </h2>
-            <p className="text-xl font-bold text-exam-secondary flex items-center justify-center gap-2 mb-8 uppercase tracking-widest">
-              <CheckCircle className="w-6 h-6" /> Final Score: {score} / {totalPoints}
+            <p className="text-xl font-bold text-emerald-600 flex items-center justify-center gap-2 mb-8 uppercase tracking-widest">
+              <CheckCircle className="w-6 h-6" /> Bravo!
             </p>
             
-            <div className="h-px bg-slate-100 w-full mb-10"></div>
+            <div className="h-px bg-slate-100 w-full mb-8"></div>
             
-            <p className="text-lg text-slate-500 mb-12 max-w-md mx-auto leading-relaxed font-medium">
-              Congratulations on completing the exam. Your results have been recorded successfully.
-            </p>
+            <div className="bg-slate-50 rounded-2xl p-6 mb-10">
+              <p className="text-lg text-slate-600 leading-relaxed font-medium">
+                Votre examen a été soumis avec succès.
+              </p>
+              <p className="text-base text-slate-500 mt-3">
+                Les résultats seront disponibles après publication par l'examinateur.
+              </p>
+              <p className="text-sm text-slate-400 mt-4 italic">
+                Vous recevrez une notification lorsque vos résultats seront publiés.
+              </p>
+            </div>
             
             <button 
               onClick={() => { 

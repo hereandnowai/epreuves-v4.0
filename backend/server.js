@@ -934,8 +934,10 @@ app.get('/api/admin/candidates', requireAdmin, async (req, res) => {
 
 // Assign exam to candidate (supports any exam level)
 app.post('/api/admin/assign', requireAdmin, async (req, res) => {
-  const { candidateId, examId, examType } = req.body;
+  const { candidateId, examId, examType, publishImmediately } = req.body;
   const finalExamId = examId || examType || 'delf-b1';
+  // IMPROVEMENT #3: Control result publication - default to FALSE (hidden until admin publishes)
+  const publishFlag = publishImmediately === true;
 
   try {
     // Verify exam exists
@@ -945,8 +947,8 @@ app.post('/api/admin/assign', requireAdmin, async (req, res) => {
     }
 
     const result = await pool.query(
-      'INSERT INTO exam_assignments (candidate_id, exam_id, exam_type, assigned_by, status) VALUES ($1, $2, $3, $4, $5) RETURNING *',
-      [candidateId, finalExamId, finalExamId, req.session.userId, 'pending']
+      'INSERT INTO exam_assignments (candidate_id, exam_id, exam_type, assigned_by, status, publish_results_immediately) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *',
+      [candidateId, finalExamId, finalExamId, req.session.userId, 'pending', publishFlag]
     );
     res.json(result.rows[0]);
   } catch (err) {
@@ -1055,19 +1057,28 @@ app.post('/api/candidate/submit', requireCandidate, async (req, res) => {
       return res.status(403).json({ error: 'Examen non autorisé' });
     }
 
+    const assignmentData = assignment.rows[0];
+
     // Insert results
     await pool.query(
       'INSERT INTO exam_results (assignment_id, answers, score, total_points, ai_evaluations) VALUES ($1, $2, $3, $4, $5)',
       [assignmentId, JSON.stringify(answers), score, totalPoints, JSON.stringify(aiEvaluations)]
     );
 
-    // Update assignment status
+    // IMPROVEMENT #3: Check if results should be auto-published
+    // If publish_results_immediately is TRUE, set results_published = TRUE
+    const shouldPublish = assignmentData.publish_results_immediately === true;
+
+    // Update assignment status (and auto-publish if flag set)
     await pool.query(
-      'UPDATE exam_assignments SET status = $1, completed_at = NOW() WHERE id = $2',
-      ['completed', assignmentId]
+      'UPDATE exam_assignments SET status = $1, completed_at = NOW(), results_published = $2 WHERE id = $3',
+      ['completed', shouldPublish, assignmentId]
     );
 
-    res.json({ message: 'Examen soumis avec succès' });
+    res.json({ 
+      message: 'Examen soumis avec succès',
+      resultsPublished: shouldPublish
+    });
   } catch (err) {
     console.error('Error submitting exam:', err);
     res.status(500).json({ error: 'Erreur serveur' });

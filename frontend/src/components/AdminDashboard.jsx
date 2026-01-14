@@ -39,6 +39,7 @@ const AdminDashboard = ({ user, onLogout }) => {
   const [showAssignModal, setShowAssignModal] = useState(false);
   const [selectedCandidate, setSelectedCandidate] = useState(null);
   const [selectedExamId, setSelectedExamId] = useState('delf-b1');
+  const [publishImmediately, setPublishImmediately] = useState(false);
   const [newCandidate, setNewCandidate] = useState({ email: '', password: '', name: '' });
   const [showPassword, setShowPassword] = useState(false);
   // Reassignment modal state
@@ -57,6 +58,8 @@ const AdminDashboard = ({ user, onLogout }) => {
   const [securityError, setSecurityError] = useState('');
   const [securitySuccess, setSecuritySuccess] = useState('');
   const [showSecurityPasswords, setShowSecurityPasswords] = useState({ current: false, new: false, confirm: false });
+  // IMPROVEMENT #4: State for viewing result details
+  const [viewingResult, setViewingResult] = useState(null);
 
   useEffect(() => {
     fetchData();
@@ -95,6 +98,7 @@ const AdminDashboard = ({ user, onLogout }) => {
   const handleOpenAssignModal = (candidate) => {
     setSelectedCandidate(candidate);
     setSelectedExamId('delf-b1');
+    setPublishImmediately(false); // IMPROVEMENT #3: Default to results hidden
     setShowAssignModal(true);
   };
 
@@ -103,7 +107,8 @@ const AdminDashboard = ({ user, onLogout }) => {
     try {
       await axios.post('/api/admin/assign', { 
         candidateId: selectedCandidate.id,
-        examId: selectedExamId 
+        examId: selectedExamId,
+        publishImmediately: publishImmediately // IMPROVEMENT #3: Send publish flag
       }, { withCredentials: true });
       setShowAssignModal(false);
       setSelectedCandidate(null);
@@ -617,15 +622,25 @@ const AdminDashboard = ({ user, onLogout }) => {
                         )}
                       </td>
                       <td className="px-6 py-4">
-                        {!r.results_published && (
+                        <div className="flex gap-2">
+                          {/* IMPROVEMENT #4: View Details Button */}
                           <button
-                            onClick={() => handlePublishResults(r.assignment_id)}
-                            className="flex items-center gap-1 px-3 py-1.5 bg-emerald-100 hover:bg-emerald-200 text-emerald-700 rounded-lg text-sm font-bold transition-all"
+                            onClick={() => setViewingResult(r)}
+                            className="flex items-center gap-1 px-3 py-1.5 bg-blue-100 hover:bg-blue-200 text-blue-700 rounded-lg text-sm font-bold transition-all"
                           >
                             <Eye className="w-3 h-3" />
-                            Publier
+                            Détails
                           </button>
-                        )}
+                          {!r.results_published && (
+                            <button
+                              onClick={() => handlePublishResults(r.assignment_id)}
+                              className="flex items-center gap-1 px-3 py-1.5 bg-emerald-100 hover:bg-emerald-200 text-emerald-700 rounded-lg text-sm font-bold transition-all"
+                            >
+                              <CheckCircle className="w-3 h-3" />
+                              Publier
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -734,6 +749,21 @@ const AdminDashboard = ({ user, onLogout }) => {
                     </option>
                   ))}
                 </select>
+              </div>
+              
+              {/* IMPROVEMENT #3: Publish immediately toggle */}
+              <div className="flex items-center gap-3 p-4 bg-slate-50 rounded-xl">
+                <input
+                  type="checkbox"
+                  id="publishImmediately"
+                  checked={publishImmediately}
+                  onChange={(e) => setPublishImmediately(e.target.checked)}
+                  className="w-5 h-5 text-emerald-600 border-slate-300 rounded focus:ring-emerald-500"
+                />
+                <label htmlFor="publishImmediately" className="flex-1">
+                  <span className="block text-sm font-bold text-slate-700">Publier les résultats immédiatement</span>
+                  <span className="block text-xs text-slate-500">Si coché, le candidat verra son score après soumission (mode entraînement)</span>
+                </label>
               </div>
               <div className="flex gap-3 pt-4">
                 <button
@@ -953,6 +983,100 @@ const AdminDashboard = ({ user, onLogout }) => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* IMPROVEMENT #4: Result Details Modal */}
+      {viewingResult && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-2xl w-full max-w-4xl max-h-[90vh] overflow-hidden shadow-2xl flex flex-col">
+            <div className="p-6 border-b border-slate-100 flex items-center justify-between">
+              <div>
+                <h3 className="text-xl font-black text-slate-800">Détails du Résultat</h3>
+                <p className="text-sm text-slate-500">
+                  Candidat: <strong>{viewingResult.candidate_name}</strong> ({viewingResult.candidate_email})
+                </p>
+              </div>
+              <button
+                onClick={() => setViewingResult(null)}
+                className="p-2 hover:bg-slate-100 rounded-lg transition-all"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            
+            <div className="overflow-y-auto p-6 flex-1">
+              {/* Score Summary */}
+              <div className="bg-emerald-50 rounded-xl p-4 mb-6 flex items-center justify-between">
+                <div>
+                  <span className="text-sm font-bold text-emerald-700">Score Total</span>
+                  <div className="text-3xl font-black text-emerald-600">
+                    {viewingResult.score}<span className="text-lg opacity-50">/{viewingResult.total_points}</span>
+                  </div>
+                </div>
+                <div className="text-right">
+                  <span className="text-sm font-bold text-slate-500">Date de soumission</span>
+                  <div className="text-sm text-slate-600">
+                    {new Date(viewingResult.submitted_at).toLocaleString('fr-FR')}
+                  </div>
+                </div>
+              </div>
+
+              {/* Answers Section */}
+              <div className="mb-6">
+                <h4 className="text-sm font-black text-slate-600 uppercase tracking-wider mb-3">Réponses du candidat</h4>
+                <div className="bg-slate-50 rounded-xl p-4 max-h-60 overflow-y-auto">
+                  <pre className="text-xs text-slate-700 whitespace-pre-wrap font-mono">
+                    {JSON.stringify(typeof viewingResult.answers === 'string' ? JSON.parse(viewingResult.answers) : viewingResult.answers, null, 2)}
+                  </pre>
+                </div>
+              </div>
+
+              {/* AI Evaluations Section */}
+              {viewingResult.ai_evaluations && (
+                <div>
+                  <h4 className="text-sm font-black text-slate-600 uppercase tracking-wider mb-3">Évaluations IA (Production Écrite)</h4>
+                  <div className="space-y-4">
+                    {Object.entries(typeof viewingResult.ai_evaluations === 'string' ? JSON.parse(viewingResult.ai_evaluations) : viewingResult.ai_evaluations || {}).map(([questionId, evaluation]) => (
+                      <div key={questionId} className="bg-indigo-50 rounded-xl p-4 border border-indigo-100">
+                        <div className="flex items-center justify-between mb-3">
+                          <span className="text-xs font-bold text-indigo-600 uppercase">Question {questionId}</span>
+                          <span className="text-2xl font-black text-indigo-700">{evaluation.score}<span className="text-sm opacity-50">/25</span></span>
+                        </div>
+                        
+                        {evaluation.breakdown && (
+                          <div className="grid grid-cols-5 gap-2 mb-3">
+                            {Object.entries(evaluation.breakdown).map(([key, value]) => (
+                              <div key={key} className="bg-white rounded-lg p-2 text-center">
+                                <div className="text-[10px] font-bold text-slate-400 uppercase">{key}</div>
+                                <div className="text-sm font-black text-indigo-600">{value}/5</div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        
+                        {evaluation.feedback && (
+                          <div className="bg-white rounded-lg p-3 border border-indigo-100">
+                            <span className="text-[10px] font-bold text-indigo-500 uppercase">Feedback</span>
+                            <p className="text-sm text-slate-700 mt-1 italic">{evaluation.feedback}</p>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+            
+            <div className="p-4 border-t border-slate-100">
+              <button
+                onClick={() => setViewingResult(null)}
+                className="w-full py-3 bg-slate-900 hover:bg-black text-white font-bold rounded-xl transition-all"
+              >
+                Fermer
+              </button>
+            </div>
           </div>
         </div>
       )}
