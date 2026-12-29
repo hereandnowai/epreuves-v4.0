@@ -33,6 +33,7 @@ const getBackendUrl = () => {
 const BACKEND_URL = getBackendUrl();
 console.log('[API] Using backend URL:', BACKEND_URL);
 axios.defaults.baseURL = BACKEND_URL;
+axios.defaults.timeout = 10000; // 10 second default timeout to prevent infinite loading
 
 const App = () => {
   const [examData, setExamData] = useState(null);
@@ -93,11 +94,13 @@ const App = () => {
   useEffect(() => {
     const checkSession = async () => {
       try {
-        const response = await axios.get('/api/auth/me');
+        // Use shorter timeout for auth check to show login page faster if backend is down
+        const response = await axios.get('/api/auth/me', { timeout: 5000 });
         setUser(response.data);
         setIsLoggedIn(true);
       } catch (err) {
-        // Not logged in, that's okay
+        // Not logged in or backend unavailable, that's okay - show login page
+        console.log('[AUTH] Session check failed:', err.code || err.message);
         setUser(null);
         setIsLoggedIn(false);
       } finally {

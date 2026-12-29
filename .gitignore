@@ -53,3 +53,16 @@ models/
 # Development process files
 .dev-pids/
 *.log
+.env.*
+*.pem
+*.p12
+*.pfx
+*.pyc
+venv*/
+.venv*/
+.terraform/
+.turbo/
+.next/
+.cache/
+/dist/
+/build/

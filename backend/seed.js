@@ -796,6 +796,7 @@ async function seed() {
         assigned_by INTEGER REFERENCES users(id),
         status VARCHAR(20) DEFAULT 'pending' CHECK (status IN ('pending', 'in_progress', 'completed', 'aborted')),
         results_published BOOLEAN DEFAULT FALSE,
+        publish_results_immediately BOOLEAN DEFAULT FALSE,
         resumed_from_assignment_id INTEGER REFERENCES exam_assignments(id),
         assigned_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         completed_at TIMESTAMP

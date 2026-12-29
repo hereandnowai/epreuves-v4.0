@@ -147,32 +147,32 @@ start_tts() {
         return 0
     fi
     
-    cd "$PROJECT_ROOT/backend/tts"
+    local TTS_DIR="$PROJECT_ROOT/backend/tts"
     
     # Check if venv exists
-    if [ ! -d "venv_mlx" ]; then
+    if [ ! -d "$TTS_DIR/venv_mlx" ]; then
         log_info "TTS virtual environment not found. Running setup..."
+        cd "$TTS_DIR"
         ./setup_mlx.sh
+        cd "$PROJECT_ROOT"
     fi
     
-    # Start TTS server in background
-    source venv_mlx/bin/activate
+    # Start TTS server in background using absolute python path
     export PYTORCH_ENABLE_MPS_FALLBACK=1
     
-    log_info "Starting TTS server (first run downloads ~325MB model)..."
-    python tts_server_mlx.py > "$PID_DIR/tts.log" 2>&1 &
+    log_info "Starting TTS server (model is cached after first download)..."
+    "$TTS_DIR/venv_mlx/bin/python" "$TTS_DIR/tts_server_mlx.py" > "$PID_DIR/tts.log" 2>&1 &
     echo $! > "$PID_DIR/tts.pid"
     
     # Wait for TTS to be ready (can take 30+ seconds on first run)
     wait_for_port 5002 "TTS" 60
-    cd "$PROJECT_ROOT"
 }
 
 start_backend() {
     log_info "Starting Node.js backend..."
     
-    if check_port 5003; then
-        log_warn "Port 5003 already in use - backend may already be running"
+    if check_port 5006; then
+        log_warn "Port 5006 already in use - backend may already be running"
         return 0
     fi
     
@@ -188,7 +188,7 @@ start_backend() {
     npm run dev > "$PID_DIR/backend.log" 2>&1 &
     echo $! > "$PID_DIR/backend.pid"
     
-    wait_for_port 5003 "Backend" 15
+    wait_for_port 5006 "Backend" 15
     cd "$PROJECT_ROOT"
 }
 
@@ -232,7 +232,7 @@ stop_services() {
     done
     
     # Kill any lingering processes on dev ports
-    for port in 5002 5003 5173; do
+    for port in 5002 5006 5173; do
         pid=$(lsof -ti ":$port" 2>/dev/null || true)
         if [ -n "$pid" ]; then
             log_info "Killing process on port $port (PID: $pid)..."
@@ -272,10 +272,10 @@ show_status() {
     fi
     
     # Backend
-    if curl -s http://localhost:5003/api/health > /dev/null 2>&1; then
-        echo -e "  Backend API (5003)   ${GREEN}● Running${NC}"
+    if curl -s http://localhost:5006/api/health > /dev/null 2>&1; then
+        echo -e "  Backend API (5006)   ${GREEN}● Running${NC}"
     else
-        echo -e "  Backend API (5003)   ${RED}○ Stopped${NC}"
+        echo -e "  Backend API (5006)   ${RED}○ Stopped${NC}"
     fi
     
     # Frontend
@@ -288,7 +288,7 @@ show_status() {
     echo ""
     echo "╔══════════════════════════════════════════════════════════════╗"
     echo "║  App URL: http://localhost:5173                              ║"
-    echo "║  API URL: http://localhost:5003/api                          ║"
+    echo "║  API URL: http://localhost:5006/api                          ║"
     echo "╚══════════════════════════════════════════════════════════════╝"
     echo ""
 }
@@ -311,7 +311,7 @@ start_all() {
     echo "║                    ✅ All Services Started                   ║"
     echo "╠══════════════════════════════════════════════════════════════╣"
     echo "║  Frontend:    http://localhost:5173                          ║"
-    echo "║  Backend:     http://localhost:5003/api                      ║"
+    echo "║  Backend:     http://localhost:5006/api                      ║"
     echo "║  TTS:         http://localhost:5002                          ║"
     echo "║  Ollama:      http://localhost:11434                         ║"
     echo "║  PostgreSQL:  localhost:5432                                 ║"
