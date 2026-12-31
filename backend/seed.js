@@ -1,4 +1,5 @@
 const { Pool } = require('pg');
+const crypto = require('crypto');
 
 const pool = new Pool({
   user: process.env.DB_USER || 'hnai',
@@ -910,9 +911,11 @@ async function seed() {
       );
     }
 
-    // Create default users
-    const adminPasswordHash = await bcrypt.hash('***REMOVED***', 10);
-    const candidatePasswordHash = await bcrypt.hash('***REMOVED***', 10);
+    // Create default users (random passwords unless provided via environment)
+    const adminPassword = process.env.SEED_ADMIN_PASSWORD || crypto.randomBytes(12).toString('base64url');
+    const candidatePassword = process.env.SEED_CANDIDATE_PASSWORD || crypto.randomBytes(12).toString('base64url');
+    const adminPasswordHash = await bcrypt.hash(adminPassword, 10);
+    const candidatePasswordHash = await bcrypt.hash(candidatePassword, 10);
 
     await pool.query(
       'INSERT INTO users (email, password_hash, role, name) VALUES ($1, $2, $3, $4)',
@@ -934,7 +937,9 @@ async function seed() {
     console.log('   - ' + questions.length + ' questions');
     console.log('   - 6 exam types (DELF A1-B2, DALF C1-C2) - A1, A2, B1, B2 active');
     console.log('   - 3 audio content files linked');
-    console.log('   - 2 users (admin@exam.com / ***REMOVED***, candidate@exam.com / ***REMOVED***)');
+    console.log('   - 2 users:');
+    console.log('     admin@exam.com / ' + (process.env.SEED_ADMIN_PASSWORD ? '(from SEED_ADMIN_PASSWORD)' : adminPassword));
+    console.log('     candidate@exam.com / ' + (process.env.SEED_CANDIDATE_PASSWORD ? '(from SEED_CANDIDATE_PASSWORD)' : candidatePassword));
     console.log('   - 1 exam assignment for candidate');
     process.exit(0);
   } catch (err) {

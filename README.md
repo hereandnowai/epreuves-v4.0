@@ -43,6 +43,27 @@ A full-stack French language examination platform for DELF B1 certification prac
 
 **One-command startup** for native development (no Docker required):
 
+### First-time setup
+
+```bash
+git clone https://github.com/hereandnowai/epreuves-v4.0.git
+cd epreuves-v4.0
+cp .env.example backend/.env   # then set DB_USER, DB_PASSWORD, SESSION_SECRET
+createdb exam_db
+(cd backend && npm ci && node seed.js)   # prints the generated account passwords
+(cd frontend && npm ci)
+./backend/tts/setup_mlx.sh
+```
+
+**Listening audio is not included in this repository.** Obtain the official sample recordings from [France Éducation international](https://www.france-education-international.fr/) and save them in `backend/audio/` under these names:
+
+- `delf-dalf-a1-tp-demo-complet.mp3`
+- `delf-a2-tp-coll-exemple2-integral.mp3`
+- `delf-b1-tp-coll-exemple1-integral.mp3` (also copy to `frontend/public/audio/`)
+- `delf-b2-tp-coll-exemple1-integral.mp3`
+
+### Run
+
 ```bash
 # Start all services (PostgreSQL, Ollama, TTS, Backend, Frontend)
 ./dev.sh
@@ -316,13 +337,14 @@ createdb exam_db
 ### Option B: Using Docker
 
 ```bash
+cp .env.example .env   # set DB_PASSWORD first
 docker compose up -d
 ```
 
 This starts PostgreSQL with:
 
 - **Username:** `user`
-- **Password:** `***REMOVED***`
+- **Password:** the `DB_PASSWORD` value from `.env`
 - **Database:** `exam_db`
 - **Port:** `5432`
 
@@ -577,4 +599,6 @@ Developed by **HERE AND NOW - The Language Institute**
 
 ## 📄 License
 
-This project is proprietary software. All rights reserved.
+The source code is released under the [MIT License](LICENSE).
+
+The DELF/DALF examination material is **not** covered by that license. See [Third-party notices](THIRD_PARTY_NOTICES.md).

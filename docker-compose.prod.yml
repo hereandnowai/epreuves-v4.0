@@ -34,7 +34,7 @@ services:
       - DB_USER=${DB_USER:-epreuves}
       - DB_PASSWORD=${DB_PASSWORD:-}
       - DB_NAME=${DB_NAME:-exam_db}
-      - SESSION_SECRET=${SESSION_SECRET:-***REMOVED***}
+      - SESSION_SECRET=${SESSION_SECRET:-}
     volumes:
       # Mount the LLM model from host (required)
       - ./models:/app/models:ro

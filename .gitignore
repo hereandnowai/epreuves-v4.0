@@ -2,9 +2,7 @@
 node_modules/
 backend/node_modules/
 frontend/node_modules/
-package-lock.json
-backend/package-lock.json
-frontend/package-lock.json
+/package-lock.json
 
 # Python
 __pycache__/
@@ -54,6 +52,7 @@ models/
 .dev-pids/
 *.log
 .env.*
+!.env.example
 *.pem
 *.p12
 *.pfx

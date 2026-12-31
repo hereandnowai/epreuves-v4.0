@@ -225,7 +225,8 @@ app.use(express.json());
 const isProduction = process.env.NODE_ENV === 'production' || !!process.env.CORS_ORIGIN;
 
 app.use(session({
-  secret: process.env.SESSION_SECRET || '***REMOVED***',
+  // Without SESSION_SECRET, sessions are invalidated on every restart
+  secret: process.env.SESSION_SECRET || require('crypto').randomBytes(32).toString('hex'),
   resave: false,
   saveUninitialized: false,
   cookie: { 
